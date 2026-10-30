@@ -470,9 +470,15 @@ and standalone comment lines; a pragma on a continuation line is silently
 ignored. For a static-only expression on a continuation line, such as the first
 argument to `typing.cast`, add an anchored `do_not_mutate_patterns` entry that
 matches the exact source line, then verify in a rerun that the mutant is no
-longer generated. The publish-boundary dispositions are recorded in the
+longer generated. Before adding a pragma, check whether the mutated line has
+other killable mutations: `# pragma: no mutate` is line-level, so it removes
+those mutants from evaluation too. When it does, record the equivalence
+argument in a debugging record instead of suppressing it. The publish-boundary
+dispositions are recorded in the
 [Celery publish mutation survivors](debugging/issue-278-celery-publish-mutation-survivors.md)
-investigation.
+investigation, and the cleanup dispositions in the
+[Worker cleanup mutation survivors](debugging/debugging-plan-2026-10-30-worker-cleanup-mutation-survivors.md)
+record.
 
 ## Tested documentation examples
 

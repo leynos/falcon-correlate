@@ -59,6 +59,9 @@
 - [Celery publish mutation survivors](debugging/issue-278-celery-publish-mutation-survivors.md)
   records the seven publish-boundary survivors from the scheduled mutation run,
   their exact diffs, and their dispositions.
+- [Worker cleanup mutation survivors](debugging/debugging-plan-2026-10-30-worker-cleanup-mutation-survivors.md)
+  records the #279 classification of surviving cleanup mutants, including the
+  equivalent-mutant proof and the tests that close the real gaps.
 
 ## Planning documents
 
