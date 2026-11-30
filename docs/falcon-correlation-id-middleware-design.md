@@ -1458,11 +1458,13 @@ conversions return the already escaped rendering rather than the original
 object, so a stateful `__str__` or `__repr__` cannot pass the check and then
 return hostile text during the format operation.
 
-The record is copied before fields are replaced. `logging.Formatter.format` sets
+The record is copied when either field is present, before fields are replaced;
+only fields the format renders are replaced. `logging.Formatter.format` sets
 `record.message`, `record.asctime`, and `record.exc_text` in place, so
 formatting a copy prevents one handler's formatter from changing what another
-handler, filter, or test observes. A record without either field used by the
-format is formatted directly, avoiding a copy on non-contextual paths.
+handler, filter, or test observes, even when the format omits the field. A
+record that carries neither field is formatted directly, avoiding a copy on
+non-contextual paths.
 
 Alternatives considered:
 

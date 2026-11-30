@@ -22,6 +22,9 @@ import uuid
 
 from ._log_safety import copy_with_escaped_fields, field_conversions
 
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
 correlation_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "correlation_id", default=None
 )
@@ -182,21 +185,19 @@ class ContextualLogFormatter(logging.Formatter):
     r"""Plaintext logging formatter that escapes correlation metadata.
 
     :class:`ContextualLogFilter` copies correlation metadata onto a
-    ``LogRecord`` without escaping it, because the filter must preserve the
-    original value for propagation. This formatter closes the rendering gap:
-    before formatting, it escapes text held in the ``correlation_id`` and
-    ``user_id`` attributes on a shallow copy of the record.
+    ``LogRecord`` without escaping it because the filter preserves the original
+    value for propagation. This formatter closes the rendering gap by escaping
+    ``correlation_id`` and ``user_id`` text on a shallow record copy.
 
     Escaped forms are ``\r``, ``\n`` and ``\t`` for carriage return, line feed
     and tab; ``\xNN`` for other C0 controls, DEL and C1 controls; and
     ``\u2028``/``\u2029`` for the Unicode line and paragraph separators.
-    Backslashes are doubled so an escaped value cannot be confused with the
-    original. Printable text, including non-ASCII identifiers, is unchanged.
-    The escape is applied to the rendering selected by the format string, not
-    just to ``str(value)``. Text conversions render the escaped text, so a
-    ``%r`` or ``%a`` conversion cannot carry control characters through a
-    custom ``__repr__``. Numeric conversions cannot emit control characters,
-    so their values pass through untouched and specifications like
+    Backslashes are doubled; printable text, including non-ASCII identifiers,
+    is unchanged. The escape is applied to the rendering selected by the format
+    string, not just to ``str(value)``. Text conversions render the escaped
+    text, so a ``%r`` or ``%a`` conversion cannot carry control characters
+    through a custom ``__repr__``. Numeric conversions cannot emit control
+    characters, so their values pass through untouched and specifications like
     ``%(user_id)d`` keep working.
 
     Percent (``%``) and template (``$``) styles are supported. The ``%c``
@@ -213,12 +214,11 @@ class ContextualLogFormatter(logging.Formatter):
     absent from the record stay absent, so a format string that references a
     missing field still raises the standard ``ValueError``.
 
-    When a correlation field is rendered, the record is formatted on a copy,
-    so messages, timestamps, exception text, ``extra=`` metadata, defaults and
+    When the record carries a correlation field, it is formatted on a copy, so
+    messages, timestamps, exception text, ``extra=`` metadata, defaults and
     context variables keep their raw values for other handlers and downstream
-    propagation. When the format renders no correlation field, the record is
-    formatted directly, as :class:`logging.Formatter` would, so the base
-    formatter may set ``message``, ``asctime`` and ``exc_text`` on it.
+    propagation; only rendered fields are escaped. A record that carries
+    neither field is formatted directly, as :class:`logging.Formatter` would.
     Escaping belongs to this handler, not to the logging pipeline as a whole;
     a structured formatter such as JSON serializes the raw value instead.
 
@@ -236,32 +236,49 @@ class ContextualLogFormatter(logging.Formatter):
 
     """
 
-    def __init__(
+    # Mirrors logging.Formatter's public constructor; keep the explicit
+    # signature for inspection and static tooling.
+    # @codescene(disable:"Excess Number of Function Arguments")
+    # pylint: disable-next=too-many-arguments  # Mirrors logging.Formatter.
+    def __init__(  # ruff: ignore[too-many-arguments] - mirrors logging.Formatter
         self,
-        *args: typ.Any,  # ruff: ignore[any-type] -- forwards Formatter arguments.
-        **kwargs: typ.Any,  # ruff: ignore[any-type] -- forwards Formatter arguments.
+        fmt: str | None = None,
+        datefmt: str | None = None,
+        style: typ.Literal["%", "{", "$"] = "%",
+        validate: bool = True,  # ruff: ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument] - mirrors logging.Formatter
+        *,
+        defaults: cabc.Mapping[str, object] | None = None,
     ) -> None:
         """Create a formatter that escapes correlation metadata.
 
-        The arguments are forwarded to :class:`logging.Formatter`, so ``fmt``,
-        ``datefmt``, ``style``, ``validate`` and keyword-only ``defaults`` keep
-        their standard meanings. ``style`` must be ``"%"`` or ``"$"``.
-
         Parameters
         ----------
-        *args : Any
-            Positional arguments forwarded to :class:`logging.Formatter`.
-        **kwargs : Any
-            Keyword arguments forwarded to :class:`logging.Formatter`.
+        fmt : str | None
+            Format string, using the style selected by *style*.
+        datefmt : str | None
+            Date format passed to :class:`logging.Formatter`.
+        style : Literal["%", "{", "$"]
+            Either ``"%"`` for percent style or ``"$"`` for template style;
+            ``"{"`` is accepted by the signature but rejected at construction.
+        validate : bool
+            Whether the format string is validated by the base class.
+        defaults : collections.abc.Mapping[str, object] | None
+            Default values for fields missing from the record.
 
         Raises
         ------
         ValueError
-            If the style requests brace formatting, or if the percent format
+            If *style* requests brace formatting, or if the percent format
             string uses the ``%c`` conversion for a correlation metadata field.
 
         """  # ruff: ignore[docstring-extraneous-exception] - raised via field_conversions.
-        super().__init__(*args, **kwargs)
+        super().__init__(
+            fmt,
+            datefmt,
+            style,
+            validate,
+            defaults=defaults,
+        )
         self._field_conversions = field_conversions(self._style, self._style._fmt)
 
     def format(self, record: logging.LogRecord) -> str:

@@ -159,13 +159,15 @@ def escape_log_field(value: object, conversion: str) -> object:
         if type(value) is str:
             return value
         text = repr(value) if conversion == "r" else ascii(value)
-        return _EscapedRepr(text.translate(_TRANSLATION_TABLE))
+        return _EscapedRepr(str.translate(text, _TRANSLATION_TABLE))
     if conversion in _NUMERIC_CONVERSIONS:
         return value
     # ``%s`` and template substitutions render ``str(value)``, including any
     # subclass override. Return the checked text so a stateful ``__str__`` is
-    # not called a second time with different output.
-    return str(value).translate(_TRANSLATION_TABLE)
+    # not called a second time with different output. ``str.translate`` is
+    # called unbound because a ``str`` subclass may override ``translate`` and
+    # otherwise return unchecked text.
+    return str.translate(str(value), _TRANSLATION_TABLE)
 
 
 def copy_with_escaped_fields(
@@ -173,22 +175,22 @@ def copy_with_escaped_fields(
     conversions: dict[str, str],
 ) -> logging.LogRecord | None:
     """Return a copy of *record* with escaped correlation fields, if any."""
-    # Only fields the format string renders are escaped: an unused field is
-    # left alone, so an object whose ``__str__`` raises cannot break a record
-    # that the stock formatter would emit.
-    present_fields = [
-        name
-        for name in LOG_FIELD_NAMES
-        if name in conversions and hasattr(record, name)
-    ]
-    if not present_fields:
+    # A record carrying either target field is always formatted on a copy, so
+    # the base formatter's ``message``, ``asctime`` and ``exc_text`` writes do
+    # not reach the original. Only fields the format renders are escaped: an
+    # unused field is left alone, so an object whose ``__str__`` raises cannot
+    # break a record that the stock formatter would emit.
+    target_fields = [name for name in LOG_FIELD_NAMES if hasattr(record, name)]
+    if not target_fields:
         return None
 
     escaped_record = copy.copy(record)
-    for name in present_fields:
+    for name in target_fields:
+        if name not in conversions:
+            continue
         setattr(
             escaped_record,
             name,
-            escape_log_field(getattr(record, name), conversions.get(name, "s")),
+            escape_log_field(getattr(record, name), conversions[name]),
         )
     return escaped_record
