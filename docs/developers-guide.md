@@ -763,6 +763,15 @@ assertions remain local to their contract test modules.
 `scripts/release_assets.py` owns distribution entry validation and final GitHub
 digest and bundle checks for the release CLI.
 
+The secure-download contracts use
+`tests/workflow_contracts/https_index_server.py`. `LocalHttpsServer` serves TLS
+on the loopback interface with a one-day self-signed certificate for
+`127.0.0.1`, records each request path and returns a scripted status and body,
+so real curl can prove that a literal index URL produces one unexpanded
+request. The `https_index_server` fixture starts the server, and
+`curl_environment` isolates curl from user configuration and trusts the test
+certificate. Both tests skip when `curl` or `openssl` is unavailable.
+
 ### Errors the readers raise
 
 `tests/workflow_contracts/errors.py` holds the hierarchy, and it holds it in
@@ -997,9 +1006,18 @@ Three limits bound the download:
 - A 330-second Python deadline bounds the whole download subprocess, including
   every transfer and retry, and sits above both curl limits.
 
-The bounded download and the shared `curl`/`gh` subprocess wrapper live in
-`scripts/release_commands.py`; `scripts/release_assets_cli.py` orchestrates the
-workflow commands.
+`scripts/release_commands.py` owns the process boundary.
+`run_command(arguments, *, timeout=None)` runs a fixed argument vector without
+a shell, captures both streams and accepts a keyword-only timeout.
+`require_success(result, command)` raises `ReleaseAssetError` from the captured
+diagnostic when a command exits non-zero.
+`download_pypi_file(file, destination)` applies
+`PYPI_DOWNLOAD_DEADLINE_SECONDS`, translates `subprocess.TimeoutExpired` into a
+`ReleaseAssetError` naming the deadline and URL, and verifies the advertised
+SHA-256 digest. `scripts/release_assets_cli.py` imports these helpers and
+defines no subprocess wrapper of its own. The split keeps that orchestrator
+under the 400-line module ceiling and leaves one place responsible for bounded
+external commands.
 
 If the deadline expires, curl exits unsuccessfully, or a downloaded file's
 digest differs from the Simple index, `publish-release` fails with a
