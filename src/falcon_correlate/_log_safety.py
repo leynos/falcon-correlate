@@ -179,13 +179,17 @@ def _fields_to_escape(
     conversions: dict[str, str],
     defaults: cabc.Mapping[str, object],
 ) -> tuple[list[str], list[str], list[str]]:
-    """Return present, rendered-present and rendered-default field names."""
-    present = [name for name in LOG_FIELD_NAMES if hasattr(record, name)]
+    """Return record-dict, rendered-present and rendered-default field names."""
+    # ``logging.Formatter`` resolves fields from ``record.__dict__``, not from
+    # ``getattr``: a slotted or class-level attribute does not displace a
+    # default. Match that selection so both layers render the same value.
+    record_fields = record.__dict__
+    present = [name for name in LOG_FIELD_NAMES if name in record_fields]
     rendered_present = [name for name in present if name in conversions]
     rendered_defaults = [
         name
         for name in LOG_FIELD_NAMES
-        if name not in present and name in conversions and name in defaults
+        if name not in record_fields and name in conversions and name in defaults
     ]
     return present, rendered_present, rendered_defaults
 
@@ -212,15 +216,11 @@ def copy_with_escaped_fields(
 
     escaped_record = copy.copy(record)
     for name in rendered_present:
-        setattr(
-            escaped_record,
-            name,
-            escape_log_field(getattr(record, name), conversions[name]),
+        escaped_record.__dict__[name] = escape_log_field(
+            record.__dict__[name], conversions[name]
         )
     for name in rendered_defaults:
-        setattr(
-            escaped_record,
-            name,
-            escape_log_field(default_values[name], conversions[name]),
+        escaped_record.__dict__[name] = escape_log_field(
+            default_values[name], conversions[name]
         )
     return escaped_record

@@ -6,6 +6,7 @@ pass through the same rendering checks as record attributes.
 
 from __future__ import annotations
 
+import logging
 import typing as typ
 
 import pytest
@@ -18,6 +19,18 @@ from falcon_correlate.unittests.contextual_log_formatter_fixtures import (
 )
 
 _ESCAPED_HOSTILE_TEXT = HOSTILE_TEXT.replace("\r", "\\r").replace("\n", "\\n")
+
+
+class _SlottedRecord(logging.LogRecord):
+    """Record subclass whose correlation ID is a slot, not a dict entry."""
+
+    __slots__ = ("correlation_id",)
+
+
+class _ClassFieldRecord(logging.LogRecord):
+    """Record subclass whose correlation ID is a class attribute."""
+
+    correlation_id = "class-only"
 
 
 def _assert_single_safe_line(output: str) -> None:
@@ -101,6 +114,74 @@ def test_unused_default_is_not_rendered() -> None:
     output = formatter.format(make_record())
 
     assert output == "handled request", f"expected the message, got {output!r}"
+
+
+@pytest.mark.parametrize(
+    ("fmt", "style"),
+    [
+        pytest.param("%(correlation_id)s|%(message)s", "%", id="percent"),
+        pytest.param("$correlation_id|$message", "$", id="template"),
+    ],
+)
+def test_slotted_record_uses_escaped_default(
+    fmt: str,
+    style: typ.Literal["%", "$"],
+) -> None:
+    """A slotted field is not a dict entry, so the escaped default renders."""
+    record = _SlottedRecord(
+        "test.slotted", logging.INFO, __file__, 1, "handled request", (), None
+    )
+    record.correlation_id = "record-value"
+    formatter = ContextualLogFormatter(
+        fmt, style=style, defaults={"correlation_id": HOSTILE_TEXT}
+    )
+
+    output = formatter.format(record)
+
+    _assert_single_safe_line(output)
+    assert output == f"{_ESCAPED_HOSTILE_TEXT}|handled request", (
+        f"expected the escaped default, got {output!r}"
+    )
+    assert record.correlation_id == "record-value", (
+        f"expected the slot unchanged, got {record.correlation_id!r}"
+    )
+    assert "correlation_id" not in record.__dict__, (
+        f"expected no dict entry on the original, got {record.__dict__!r}"
+    )
+
+
+@pytest.mark.parametrize("record_class", [_SlottedRecord, _ClassFieldRecord])
+def test_non_dict_field_without_default_raises(
+    record_class: type[logging.LogRecord],
+) -> None:
+    """A non-dict field does not satisfy logging's field lookup."""
+    record = record_class(
+        "test.non_dict", logging.INFO, __file__, 1, "handled request", (), None
+    )
+    formatter = ContextualLogFormatter("%(correlation_id)s")
+
+    with pytest.raises(ValueError, match="correlation_id"):
+        formatter.format(record)
+
+
+def test_class_field_does_not_displace_default() -> None:
+    """A class attribute is not a dict entry, so the escaped default renders."""
+    record = _ClassFieldRecord(
+        "test.class_field", logging.INFO, __file__, 1, "handled request", (), None
+    )
+    formatter = ContextualLogFormatter(
+        "%(correlation_id)s", defaults={"correlation_id": HOSTILE_TEXT}
+    )
+
+    output = formatter.format(record)
+
+    _assert_single_safe_line(output)
+    assert output == _ESCAPED_HOSTILE_TEXT, (
+        f"expected the escaped default, got {output!r}"
+    )
+    assert record.correlation_id == "class-only", (
+        f"expected the class attribute unchanged, got {record.correlation_id!r}"
+    )
 
 
 def test_defaults_mapping_is_not_modified() -> None:

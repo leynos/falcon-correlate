@@ -1470,6 +1470,10 @@ A rendered correlation field absent from the record may be supplied by
 `logging.Formatter` `defaults`. The formatter escapes that value on the copy,
 so the mapping keeps its raw contents and a record value still takes
 precedence. A default for a field the format does not render is left alone.
+Field selection follows `logging.Formatter`: only `record.__dict__` entries
+displace a default, so a slotted or class-level attribute does not. Escaped
+values are written to the copy's `__dict__`, so a slot or descriptor cannot
+divert them.
 
 Alternatives considered:
 
