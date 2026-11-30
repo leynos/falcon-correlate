@@ -40,39 +40,37 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 
-def test_current_result_backend_uses_rpc_for_rpc_current_app(
+@pytest.mark.parametrize(
+    ("app_name", "backend_uri", "expected_uses_rpc"),
+    [
+        pytest.param("fallback-rpc-current-app", "rpc://", True, id="rpc-backend"),
+        pytest.param(
+            "fallback-non-rpc-current-app",
+            "cache+memory://",
+            False,
+            id="non-rpc-backend",
+        ),
+    ],
+)
+def test_current_result_backend_uses_rpc_for_current_app(
     monkeypatch: pytest.MonkeyPatch,
+    app_name: str,
+    backend_uri: str,
+    *,
+    expected_uses_rpc: bool,
 ) -> None:
-    """The fallback detects an RPC backend on Celery's active app."""
+    """The fallback classifies Celery's active app by its backend scheme."""
     celery_module = importlib.import_module("celery")
-    rpc_app = Celery(
-        "fallback-rpc-current-app",
-        backend="rpc://",
+    current_app = Celery(
+        app_name,
+        backend=backend_uri,
         broker="memory://",
         set_as_current=False,
     )
-    monkeypatch.setattr(celery_module, "current_app", rpc_app)
+    monkeypatch.setattr(celery_module, "current_app", current_app)
 
-    assert _current_result_backend_uses_rpc() is True, (
-        "an rpc:// active app should be detected as RPC"
-    )
-
-
-def test_current_result_backend_uses_rpc_for_non_rpc_current_app(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The fallback detects a non-RPC backend on Celery's active app."""
-    celery_module = importlib.import_module("celery")
-    non_rpc_app = Celery(
-        "fallback-non-rpc-current-app",
-        backend="cache+memory://",
-        broker="memory://",
-        set_as_current=False,
-    )
-    monkeypatch.setattr(celery_module, "current_app", non_rpc_app)
-
-    assert _current_result_backend_uses_rpc() is False, (
-        "a non-RPC active app should be detected as non-RPC"
+    assert _current_result_backend_uses_rpc() is expected_uses_rpc, (
+        "the active app's backend scheme should decide the verdict"
     )
 
 
