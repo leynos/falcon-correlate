@@ -22,9 +22,6 @@ import uuid
 
 from ._log_safety import copy_with_escaped_fields, field_conversions
 
-if typ.TYPE_CHECKING:
-    import collections.abc as cabc
-
 correlation_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "correlation_id", default=None
 )
@@ -239,47 +236,33 @@ class ContextualLogFormatter(logging.Formatter):
 
     """
 
-    # pylint: disable-next=too-many-arguments  # Mirrors logging.Formatter.
-    def __init__(  # ruff: ignore[too-many-arguments] - mirrors logging.Formatter
+    def __init__(
         self,
-        fmt: str | None = None,
-        datefmt: str | None = None,
-        style: typ.Literal["%", "{", "$"] = "%",
-        validate: bool = True,  # ruff: ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument] - mirrors logging.Formatter
-        *,
-        defaults: cabc.Mapping[str, object] | None = None,
+        *args: typ.Any,  # ruff: ignore[any-type] -- forwards Formatter arguments.
+        **kwargs: typ.Any,  # ruff: ignore[any-type] -- forwards Formatter arguments.
     ) -> None:
         """Create a formatter that escapes correlation metadata.
 
+        The arguments are forwarded to :class:`logging.Formatter`, so ``fmt``,
+        ``datefmt``, ``style``, ``validate`` and keyword-only ``defaults`` keep
+        their standard meanings. ``style`` must be ``"%"`` or ``"$"``.
+
         Parameters
         ----------
-        fmt : str | None
-            Format string, using the style selected by *style*.
-        datefmt : str | None
-            Date format passed to :class:`logging.Formatter`.
-        style : Literal["%", "{", "$"]
-            Either ``"%"`` for percent style or ``"$"`` for template style;
-            ``"{"`` is accepted by the signature but rejected at construction.
-        validate : bool
-            Whether the format string is validated by the base class.
-        defaults : collections.abc.Mapping[str, object] | None
-            Default values for fields missing from the record.
+        *args : Any
+            Positional arguments forwarded to :class:`logging.Formatter`.
+        **kwargs : Any
+            Keyword arguments forwarded to :class:`logging.Formatter`.
 
         Raises
         ------
         ValueError
-            If *style* requests brace formatting, or if the percent format
+            If the style requests brace formatting, or if the percent format
             string uses the ``%c`` conversion for a correlation metadata field.
 
         """  # ruff: ignore[docstring-extraneous-exception] - raised via field_conversions.
-        super().__init__(
-            fmt,
-            datefmt,
-            style,
-            validate,
-            defaults=defaults,
-        )
-        self._field_conversions = field_conversions(self._style, fmt)
+        super().__init__(*args, **kwargs)
+        self._field_conversions = field_conversions(self._style, self._style._fmt)
 
     def format(self, record: logging.LogRecord) -> str:
         """Format *record*, escaping correlation metadata on a copy.
