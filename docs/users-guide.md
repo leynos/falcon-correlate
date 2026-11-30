@@ -677,8 +677,9 @@ intercept. A field may appear more than once when its occurrences use the same
 conversion, or several numeric conversions, which each apply to the original
 value. Mixing conversions that render a field differently, such as `%s` with
 `%r`, raises `ValueError`. These errors are raised when the formatter is
-constructed. Messages, exception text, other record attributes, and formatter
-`defaults` are outside the formatter's scope.
+constructed. Messages, exception text and other record attributes are outside
+the formatter's scope. A `defaults` value that supplies a rendered correlation
+field is escaped like a record value, with the record taking precedence.
 
 Escaping is a rendering decision. When a correlation field is rendered, the
 original record and the context variables keep their raw values, so structured

@@ -1466,6 +1466,11 @@ handler, filter, or test observes, even when the format omits the field. A
 record that carries neither field is formatted directly, avoiding a copy on
 non-contextual paths.
 
+A rendered correlation field absent from the record may be supplied by
+`logging.Formatter` `defaults`. The formatter escapes that value on the copy,
+so the mapping keeps its raw contents and a record value still takes
+precedence. A default for a field the format does not render is left alone.
+
 Alternatives considered:
 
 - **Validate at input only.** Rejecting control characters in the middleware

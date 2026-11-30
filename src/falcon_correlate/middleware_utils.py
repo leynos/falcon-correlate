@@ -193,32 +193,27 @@ class ContextualLogFormatter(logging.Formatter):
     and tab; ``\xNN`` for other C0 controls, DEL and C1 controls; and
     ``\u2028``/``\u2029`` for the Unicode line and paragraph separators.
     Backslashes are doubled; printable text, including non-ASCII identifiers,
-    is unchanged. The escape is applied to the rendering selected by the format
-    string, not just to ``str(value)``. Text conversions render the escaped
-    text, so a ``%r`` or ``%a`` conversion cannot carry control characters
-    through a custom ``__repr__``. Numeric conversions cannot emit control
-    characters, so their values pass through untouched and specifications like
-    ``%(user_id)d`` keep working.
+    is unchanged. The escape follows the format's selected rendering, so ``%r``
+    and ``%a`` cannot carry control characters through a custom ``__repr__``.
+    Numeric conversions cannot emit control characters, so ``%(user_id)d``
+    still works.
 
-    Percent (``%``) and template (``$``) styles are supported. The ``%c``
-    conversion is rejected because it renders an integer as an arbitrary
-    character, and brace (``{``) style is rejected because its format-spec
-    language can render arbitrary text that the formatter cannot intercept.
-    Other constructor arguments follow :class:`logging.Formatter`; ``style``
-    accepts only ``%`` and ``$``.
+    Percent (``%``) and template (``$``) styles are supported; ``%c`` is
+    rejected because it renders an arbitrary character and brace (``{``)
+    style because its format-spec language can render arbitrary text.
 
     Notes
     -----
-    The formatter expects records enriched by :class:`ContextualLogFilter`, or
-    by a caller that sets ``correlation_id`` and ``user_id`` itself. Fields
-    absent from the record stay absent, so a format string that references a
-    missing field still raises the standard ``ValueError``.
+    The formatter expects records enriched by :class:`ContextualLogFilter` or by
+    the caller. Fields absent from both the record and ``defaults`` stay absent,
+    so a missing field still raises the standard ``ValueError``. A ``defaults``
+    value supplying a rendered correlation field is escaped like a record value.
 
     When the record carries a correlation field, it is formatted on a copy, so
     messages, timestamps, exception text, ``extra=`` metadata, defaults and
     context variables keep their raw values for other handlers and downstream
     propagation; only rendered fields are escaped. A record that carries
-    neither field is formatted directly, as :class:`logging.Formatter` would.
+    neither field and receives none from ``defaults`` is formatted directly.
     Escaping belongs to this handler, not to the logging pipeline as a whole;
     a structured formatter such as JSON serializes the raw value instead.
 
@@ -263,7 +258,8 @@ class ContextualLogFormatter(logging.Formatter):
         validate : bool
             Whether the format string is validated by the base class.
         defaults : collections.abc.Mapping[str, object] | None
-            Default values for fields missing from the record.
+            Default values for fields missing from the record; a rendered
+            correlation field is escaped.
 
         Raises
         ------
@@ -280,6 +276,7 @@ class ContextualLogFormatter(logging.Formatter):
             defaults=defaults,
         )
         self._field_conversions = field_conversions(self._style, self._style._fmt)
+        self._log_defaults = defaults
 
     def format(self, record: logging.LogRecord) -> str:
         """Format *record*, escaping correlation metadata on a copy.
@@ -288,8 +285,9 @@ class ContextualLogFormatter(logging.Formatter):
         ----------
         record : logging.LogRecord
             Record to format. When it carries ``correlation_id`` or
-            ``user_id``, the escaped values are applied to a shallow copy so
-            *record* itself is left unchanged.
+            ``user_id``, or ``defaults`` supplies one the format renders, the
+            escaped values are applied to a shallow copy so *record* itself is
+            left unchanged.
 
         Returns
         -------
@@ -298,7 +296,9 @@ class ContextualLogFormatter(logging.Formatter):
             the correlation fields.
 
         """
-        escaped_record = copy_with_escaped_fields(record, self._field_conversions)
+        escaped_record = copy_with_escaped_fields(
+            record, self._field_conversions, self._log_defaults
+        )
         if escaped_record is None:
             return super().format(record)
         return super().format(escaped_record)

@@ -12,6 +12,10 @@ import copy
 import logging
 import re
 import string
+import typing as typ
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 LOG_FIELD_NAMES: tuple[str, ...] = ("correlation_id", "user_id")
 
@@ -170,27 +174,53 @@ def escape_log_field(value: object, conversion: str) -> object:
     return str.translate(str(value), _TRANSLATION_TABLE)
 
 
+def _fields_to_escape(
+    record: logging.LogRecord,
+    conversions: dict[str, str],
+    defaults: cabc.Mapping[str, object],
+) -> tuple[list[str], list[str], list[str]]:
+    """Return present, rendered-present and rendered-default field names."""
+    present = [name for name in LOG_FIELD_NAMES if hasattr(record, name)]
+    rendered_present = [name for name in present if name in conversions]
+    rendered_defaults = [
+        name
+        for name in LOG_FIELD_NAMES
+        if name not in present and name in conversions and name in defaults
+    ]
+    return present, rendered_present, rendered_defaults
+
+
 def copy_with_escaped_fields(
     record: logging.LogRecord,
     conversions: dict[str, str],
+    defaults: cabc.Mapping[str, object] | None,
 ) -> logging.LogRecord | None:
     """Return a copy of *record* with escaped correlation fields, if any."""
     # A record carrying either target field is always formatted on a copy, so
     # the base formatter's ``message``, ``asctime`` and ``exc_text`` writes do
-    # not reach the original. Only fields the format renders are escaped: an
-    # unused field is left alone, so an object whose ``__str__`` raises cannot
-    # break a record that the stock formatter would emit.
-    target_fields = [name for name in LOG_FIELD_NAMES if hasattr(record, name)]
-    if not target_fields:
+    # not reach the original. Only fields the format renders are escaped; an
+    # unused field or default is left alone, so an object whose ``__str__``
+    # raises cannot break a record the stock formatter would emit. A rendered
+    # field absent from the record may come from ``defaults``; escaping it on
+    # the copy preserves record precedence and leaves the mapping unchanged.
+    default_values = defaults or {}
+    present, rendered_present, rendered_defaults = _fields_to_escape(
+        record, conversions, default_values
+    )
+    if not present and not rendered_defaults:
         return None
 
     escaped_record = copy.copy(record)
-    for name in target_fields:
-        if name not in conversions:
-            continue
+    for name in rendered_present:
         setattr(
             escaped_record,
             name,
             escape_log_field(getattr(record, name), conversions[name]),
+        )
+    for name in rendered_defaults:
+        setattr(
+            escaped_record,
+            name,
+            escape_log_field(default_values[name], conversions[name]),
         )
     return escaped_record

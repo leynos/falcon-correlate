@@ -1,0 +1,116 @@
+"""Formatter ``defaults`` handling for ``ContextualLogFormatter``.
+
+Defaults can supply a correlation field when a record does not, so they must
+pass through the same rendering checks as record attributes.
+"""
+
+from __future__ import annotations
+
+import typing as typ
+
+import pytest
+
+from falcon_correlate import ContextualLogFormatter
+from falcon_correlate.unittests.contextual_log_formatter_fixtures import (
+    HOSTILE_TEXT,
+    Unrenderable,
+    make_record,
+)
+
+_ESCAPED_HOSTILE_TEXT = HOSTILE_TEXT.replace("\r", "\\r").replace("\n", "\\n")
+
+
+def _assert_single_safe_line(output: str) -> None:
+    """Assert *output* holds one line with no raw control characters."""
+    lines = output.splitlines()
+    assert len(lines) == 1, f"expected one log line, got {lines!r}"
+    assert not any(
+        ord(character) < 0x20 or 0x7F <= ord(character) <= 0x9F
+        for character in lines[0]
+    ), f"expected no raw control characters, got {lines[0]!r}"
+
+
+@pytest.mark.parametrize(
+    ("fmt", "style"),
+    [
+        pytest.param("%(correlation_id)s|%(message)s", "%", id="percent"),
+        pytest.param("$correlation_id|$message", "$", id="template"),
+    ],
+)
+def test_default_is_escaped(fmt: str, style: typ.Literal["%", "$"]) -> None:
+    """A rendered default correlation field is escaped like a record value."""
+    formatter = ContextualLogFormatter(
+        fmt, style=style, defaults={"correlation_id": HOSTILE_TEXT}
+    )
+
+    output = formatter.format(make_record())
+
+    _assert_single_safe_line(output)
+    assert _ESCAPED_HOSTILE_TEXT in output, f"expected escaped CRLF, got {output!r}"
+
+
+def test_repr_default_is_escaped() -> None:
+    """A representation conversion escapes the default's rendering."""
+    formatter = ContextualLogFormatter(
+        "%(correlation_id)r", defaults={"correlation_id": HOSTILE_TEXT}
+    )
+
+    output = formatter.format(make_record())
+
+    _assert_single_safe_line(output)
+    assert "abc\\r\\n" in output, f"expected escaped CRLF, got {output!r}"
+
+
+def test_record_value_takes_precedence_over_default() -> None:
+    """A record field is rendered instead of the default."""
+    formatter = ContextualLogFormatter(
+        "%(correlation_id)s", defaults={"correlation_id": HOSTILE_TEXT}
+    )
+
+    output = formatter.format(make_record(correlation_id="record-id"))
+
+    assert output == "record-id", f"expected the record value, got {output!r}"
+
+
+def test_missing_field_from_record_and_defaults_raises() -> None:
+    """A field absent from both sources still raises the standard error."""
+    formatter = ContextualLogFormatter("%(correlation_id)s")
+
+    with pytest.raises(ValueError, match="correlation_id"):
+        formatter.format(make_record())
+
+
+def test_other_target_field_does_not_block_default_escaping() -> None:
+    """A record carrying another target field still escapes the default."""
+    formatter = ContextualLogFormatter(
+        "%(correlation_id)s", defaults={"correlation_id": HOSTILE_TEXT}
+    )
+
+    output = formatter.format(make_record(user_id="user-1"))
+
+    _assert_single_safe_line(output)
+    assert _ESCAPED_HOSTILE_TEXT in output, f"expected escaped CRLF, got {output!r}"
+
+
+def test_unused_default_is_not_rendered() -> None:
+    """A default the format does not render cannot break the record."""
+    formatter = ContextualLogFormatter(
+        "%(message)s", defaults={"correlation_id": Unrenderable()}
+    )
+
+    output = formatter.format(make_record())
+
+    assert output == "handled request", f"expected the message, got {output!r}"
+
+
+def test_defaults_mapping_is_not_modified() -> None:
+    """Escaping a default leaves the caller's mapping unchanged."""
+    defaults = {"correlation_id": HOSTILE_TEXT}
+
+    ContextualLogFormatter("%(correlation_id)s", defaults=defaults).format(
+        make_record()
+    )
+
+    assert defaults == {"correlation_id": HOSTILE_TEXT}, (
+        f"expected the defaults mapping unchanged, got {defaults!r}"
+    )

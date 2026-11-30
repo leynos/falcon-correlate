@@ -419,9 +419,11 @@ metadata, so its suite must keep the following expectations explicit:
   differently are rejected at construction, and that template style escapes
   metadata, because those conversions and styles can render text the formatter
   cannot intercept. Escaped `%%` placeholders, repeated fields, numeric
-  conversion mixes, unused fields, and stateful `__str__`/`__repr__`
-  implementations each have a regression test: the text that was checked must
-  be the text that is emitted, and an unused field must not be rendered.
+  conversion mixes, unused fields, `defaults` that supply a rendered field, and
+  stateful `__str__`/`__repr__` implementations each have a regression test:
+  the text that was checked must be the text that is emitted, an unused field
+  or default must not be rendered, and a record value must take precedence over
+  a default.
 - **Non-mutation:** when the record carries a correlation field, the original
   record still holds the raw values, keeps its identity, and produces the same
   output on a second pass. The suite also checks that `message`, `asctime`, and
