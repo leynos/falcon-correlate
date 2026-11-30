@@ -3,7 +3,8 @@
 - **Date**: 2026-10-31
 - **Issue**: [#277](https://github.com/leynos/falcon-correlate/issues/277)
 - **Branch**: `issue-277-investigate-celery-backend-mutation-survivors`
-- **Base revision**: `f0d96e2c61f1069d0f7b09b8bb8a4d1d63a8b74f`
+- **Base revision**: `764975d` (the `main` head this record was last replayed
+  on)
 - **Historical mutation run**: [40876764226][run]
 - **Historical artefact**: [12898890551][artefact]
 
@@ -28,16 +29,16 @@ evidence from the rerun.
 
 ## Context summary
 
-| Aspect                  | Details                                                     |
-| ----------------------- | ----------------------------------------------------------- |
-| Historical workflow run | [40876764226][run]                                          |
-| Historical artefact     | [12898890551][artefact]                                     |
-| Historical revision     | `8fe6e33aa4b2681574ec6dd593e8bb794f3d177e`                  |
-| Mutmut version          | 3.6.0                                                       |
-| Historical counts       | 210 killed, 40 survived, 587 not checked                    |
-| Scoped survivors        | 30, across the three helpers above                          |
-| Local rerun revision    | `f0d96e2c61f1069d0f7b09b8bb8a4d1d63a8b74f` plus this change |
-| Local rerun result      | 26 killed, 4 justified equivalents, 0 unchecked in scope    |
+| Aspect                  | Details                                                  |
+| ----------------------- | -------------------------------------------------------- |
+| Historical workflow run | [40876764226][run]                                       |
+| Historical artefact     | [12898890551][artefact]                                  |
+| Historical revision     | `8fe6e33aa4b2681574ec6dd593e8bb794f3d177e`               |
+| Mutmut version          | 3.6.0                                                    |
+| Historical counts       | 210 killed, 40 survived, 587 not checked                 |
+| Scoped survivors        | 30, across the three helpers above                       |
+| Local rerun revision    | `2719f7b`, replayed on `764975d`                         |
+| Local rerun result      | 26 killed, 4 justified equivalents, 0 unchecked in scope |
 
 _Table 1: Revisions, tooling, and scoped counts._
 
@@ -64,11 +65,15 @@ killed; that result was invalid.
 The trustworthy checks were:
 
 ```sh
-uv run --with mutmut==3.6.0 mutmut run <30 mutant names>
+TMPDIR=/home/leynos/tmp/falcon-correlate-pytest \
+  uv run --with mutmut==3.6.0 mutmut run $(cat /tmp/issue-277-mutant-names.txt)
 ```
 
 and, for one mutant at a time, a harness that changes into `mutants/` before
-calling `pytest.main` with mutmut's own arguments.
+calling `pytest.main` with mutmut's own arguments. The private `TMPDIR` keeps
+pytest rootdir discovery away from an unrelated `/tmp/pyproject.toml` owned by
+another project; without it, mutmut's stats phase misreads that project's
+`addopts` and the sandbox collection fails before any mutant runs.
 
 The unmodified sandbox passed the three focused Celery test modules:
 
@@ -102,6 +107,16 @@ therefore produced a record whose `exc_info` attribute was `False`, which
 `is not None` accepted. The assertion now requires the captured traceback tuple
 itself, so both the `None` and `False` mutations are killed.
 
+### Active-app tests parametrized for code health
+
+CodeScene reported the two active-app fallback tests as code duplication
+(`10.00 → 9.39`). They shared the same Celery setup and differed only in the
+backend URI and expected verdict, so they are now one parametrized test with
+`rpc-backend` and `non-rpc-backend` cases. Local `cs delta origin/main` reports
+no issues in the change, and the hosted review runs again on the pushed head.
+The parametrization changes no production behaviour and keeps both verdict
+cases covered.
+
 ## Mutant dispositions
 
 Each mutation below was reproduced with `mutmut show <name>` at the historical
@@ -109,40 +124,44 @@ revision and re-run locally against the focused tests. `Killed` means the
 selected tests fail under the mutant. `Equivalent` means the mutation cannot
 change observable behaviour.
 
-| Mutant                                       | Mutation                                    | Disposition | Witness test                                                      |
-| -------------------------------------------- | ------------------------------------------- | ----------- | ----------------------------------------------------------------- |
-| `app_backend_uses_rpc__mutmut_16`            | Remove `None` default from `getattr`        | Killed      | `test_backend_without_as_uri_is_a_non_rpc_verdict`                |
-| `app_backend_uses_rpc__mutmut_21`            | `return True` when `as_uri` is not callable | Killed      | `test_backend_with_non_callable_as_uri_is_a_non_rpc_verdict`      |
-| `app_backend_uses_rpc__mutmut_27`            | Wrap diagnostic prefix in `XX`              | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                  |
-| `app_backend_uses_rpc__mutmut_30`            | Replace `+=` with `=` for task context      | Killed      | `test_backend_uri_failure_with_task_name_logs_publishing_context` |
-| `app_backend_uses_rpc__mutmut_31`            | Replace `+=` with `-=` for task context     | Killed      | `test_backend_uri_failure_with_task_name_logs_publishing_context` |
-| `app_backend_uses_rpc__mutmut_34`            | `exc_info=None`                             | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                  |
-| `app_backend_uses_rpc__mutmut_35`            | Pass `message` instead of `"%s"` format     | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                  |
-| `app_backend_uses_rpc__mutmut_37`            | Drop `exc_info` keyword                     | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                  |
-| `app_backend_uses_rpc__mutmut_38`            | Wrap diagnostic format string in `XX`       | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                  |
-| `app_backend_uses_rpc__mutmut_39`            | Lower-case `ID` in the diagnostic           | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                  |
-| `app_backend_uses_rpc__mutmut_41`            | `exc_info=False`                            | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                  |
-| `cache_app_backend_rpc_verdict__mutmut_6`    | Forward `task_name=None`                    | Killed      | `test_cache_forwards_task_name_and_retries_unknown_verdict`       |
-| `cache_app_backend_rpc_verdict__mutmut_8`    | Drop `task_name` argument                   | Killed      | `test_cache_forwards_task_name_and_retries_unknown_verdict`       |
-| `current_result_backend_uses_rpc__mutmut_1`  | Replace imported module with `None`         | Killed      | `test_current_result_backend_uses_rpc_for_rpc_current_app`        |
-| `current_result_backend_uses_rpc__mutmut_3`  | Import `"XXceleryXX"`                       | Killed      | `test_current_result_backend_uses_rpc_for_rpc_current_app`        |
-| `current_result_backend_uses_rpc__mutmut_4`  | Import `"CELERY"`                           | Killed      | `test_current_result_backend_uses_rpc_for_rpc_current_app`        |
-| `current_result_backend_uses_rpc__mutmut_5`  | Return `True` on import failure             | Killed      | `test_current_result_backend_uses_rpc_when_celery_is_unavailable` |
-| `current_result_backend_uses_rpc__mutmut_6`  | Replace `current_app` lookup with `None`    | Killed      | `test_current_result_backend_uses_rpc_for_rpc_current_app`        |
-| `current_result_backend_uses_rpc__mutmut_7`  | Look up `current_app` on `None`             | Killed      | `test_current_result_backend_uses_rpc_for_rpc_current_app`        |
-| `current_result_backend_uses_rpc__mutmut_11` | Remove `None` default from `getattr`        | Killed      | `test_current_result_backend_uses_rpc_without_current_app`        |
-| `current_result_backend_uses_rpc__mutmut_12` | Look up `"XXcurrent_appXX"`                 | Killed      | `test_current_result_backend_uses_rpc_for_rpc_current_app`        |
-| `current_result_backend_uses_rpc__mutmut_13` | Look up `"CURRENT_APP"`                     | Killed      | `test_current_result_backend_uses_rpc_for_rpc_current_app`        |
-| `current_result_backend_uses_rpc__mutmut_14` | Invert the `current_app is None` guard      | Killed      | `test_current_result_backend_uses_rpc_for_rpc_current_app`        |
-| `current_result_backend_uses_rpc__mutmut_15` | Return `True` when `current_app` is `None`  | Killed      | `test_current_result_backend_uses_rpc_with_none_current_app`      |
-| `current_result_backend_uses_rpc__mutmut_16` | Pass `None` to the backend helper           | Killed      | `test_current_result_backend_uses_rpc_for_rpc_current_app`        |
-| `current_result_backend_uses_rpc__mutmut_17` | `typ.cast(None, current_app)`               | Equivalent  | `typ.cast` returns its second argument unchanged at runtime       |
-| `current_result_backend_uses_rpc__mutmut_18` | `typ.cast(..., None)`                       | Killed      | `test_current_result_backend_uses_rpc_for_rpc_current_app`        |
-| `current_result_backend_uses_rpc__mutmut_21` | Change cast type string to `XX...XX`        | Equivalent  | Cast type strings are not inspected at runtime                    |
-| `current_result_backend_uses_rpc__mutmut_22` | Lower-case the cast type string             | Equivalent  | Cast type strings are not inspected at runtime                    |
-| `current_result_backend_uses_rpc__mutmut_23` | Upper-case the cast type string             | Equivalent  | Cast type strings are not inspected at runtime                    |
+| Mutant                                       | Source | Mutation                                    | Disposition | Witness test                                                        |
+| -------------------------------------------- | ------ | ------------------------------------------- | ----------- | ------------------------------------------------------------------- |
+| `app_backend_uses_rpc__mutmut_16`            | L148   | Remove `None` default from `getattr`        | Killed      | `test_backend_without_as_uri_is_a_non_rpc_verdict`                  |
+| `app_backend_uses_rpc__mutmut_21`            | L150   | `return True` when `as_uri` is not callable | Killed      | `test_backend_with_non_callable_as_uri_is_a_non_rpc_verdict`        |
+| `app_backend_uses_rpc__mutmut_27`            | L155   | Wrap diagnostic prefix in `XX`              | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                    |
+| `app_backend_uses_rpc__mutmut_30`            | L157   | Replace `+=` with `=` for task context      | Killed      | `test_backend_uri_failure_with_task_name_logs_publishing_context`   |
+| `app_backend_uses_rpc__mutmut_31`            | L157   | Replace `+=` with `-=` for task context     | Killed      | `test_backend_uri_failure_with_task_name_logs_publishing_context`   |
+| `app_backend_uses_rpc__mutmut_34`            | L158   | `exc_info=None`                             | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                    |
+| `app_backend_uses_rpc__mutmut_35`            | L158   | Pass `message` instead of `"%s"` format     | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                    |
+| `app_backend_uses_rpc__mutmut_37`            | L158   | Drop `exc_info` keyword                     | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                    |
+| `app_backend_uses_rpc__mutmut_38`            | L158   | Wrap diagnostic format string in `XX`       | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                    |
+| `app_backend_uses_rpc__mutmut_39`            | L158   | Lower-case `ID` in the diagnostic           | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                    |
+| `app_backend_uses_rpc__mutmut_41`            | L158   | `exc_info=False`                            | Killed      | `test_backend_uri_failure_is_unknown_and_logged`                    |
+| `cache_app_backend_rpc_verdict__mutmut_6`    | L171   | Forward `task_name=None`                    | Killed      | `test_cache_forwards_task_name_and_retries_unknown_verdict`         |
+| `cache_app_backend_rpc_verdict__mutmut_8`    | L171   | Drop `task_name` argument                   | Killed      | `test_cache_forwards_task_name_and_retries_unknown_verdict`         |
+| `current_result_backend_uses_rpc__mutmut_1`  | L214   | Replace imported module with `None`         | Killed      | `test_current_result_backend_uses_rpc_for_current_app[rpc-backend]` |
+| `current_result_backend_uses_rpc__mutmut_3`  | L214   | Import `"XXceleryXX"`                       | Killed      | `test_current_result_backend_uses_rpc_for_current_app[rpc-backend]` |
+| `current_result_backend_uses_rpc__mutmut_4`  | L214   | Import `"CELERY"`                           | Killed      | `test_current_result_backend_uses_rpc_for_current_app[rpc-backend]` |
+| `current_result_backend_uses_rpc__mutmut_5`  | L216   | Return `True` on import failure             | Killed      | `test_current_result_backend_uses_rpc_when_celery_is_unavailable`   |
+| `current_result_backend_uses_rpc__mutmut_6`  | L218   | Replace `current_app` lookup with `None`    | Killed      | `test_current_result_backend_uses_rpc_for_current_app[rpc-backend]` |
+| `current_result_backend_uses_rpc__mutmut_7`  | L218   | Look up `current_app` on `None`             | Killed      | `test_current_result_backend_uses_rpc_for_current_app[rpc-backend]` |
+| `current_result_backend_uses_rpc__mutmut_11` | L218   | Remove `None` default from `getattr`        | Killed      | `test_current_result_backend_uses_rpc_without_current_app`          |
+| `current_result_backend_uses_rpc__mutmut_12` | L218   | Look up `"XXcurrent_appXX"`                 | Killed      | `test_current_result_backend_uses_rpc_for_current_app[rpc-backend]` |
+| `current_result_backend_uses_rpc__mutmut_13` | L218   | Look up `"CURRENT_APP"`                     | Killed      | `test_current_result_backend_uses_rpc_for_current_app[rpc-backend]` |
+| `current_result_backend_uses_rpc__mutmut_14` | L219   | Invert the `current_app is None` guard      | Killed      | `test_current_result_backend_uses_rpc_for_current_app[rpc-backend]` |
+| `current_result_backend_uses_rpc__mutmut_15` | L220   | Return `True` when `current_app` is `None`  | Killed      | `test_current_result_backend_uses_rpc_with_none_current_app`        |
+| `current_result_backend_uses_rpc__mutmut_16` | L222   | Pass `None` to the backend helper           | Killed      | `test_current_result_backend_uses_rpc_for_current_app[rpc-backend]` |
+| `current_result_backend_uses_rpc__mutmut_17` | L222   | `typ.cast(None, current_app)`               | Equivalent  | `typ.cast` returns its second argument unchanged at runtime         |
+| `current_result_backend_uses_rpc__mutmut_18` | L222   | `typ.cast(..., None)`                       | Killed      | `test_current_result_backend_uses_rpc_for_current_app[rpc-backend]` |
+| `current_result_backend_uses_rpc__mutmut_21` | L222   | Change cast type string to `XX...XX`        | Equivalent  | Cast type strings are not inspected at runtime                      |
+| `current_result_backend_uses_rpc__mutmut_22` | L222   | Lower-case the cast type string             | Equivalent  | Cast type strings are not inspected at runtime                      |
+| `current_result_backend_uses_rpc__mutmut_23` | L222   | Upper-case the cast type string             | Equivalent  | Cast type strings are not inspected at runtime                      |
 
 _Table 2: Disposition of the 30 scoped survivors._
+
+The `Source` column gives the line in `src/falcon_correlate/celery.py`. The
+file is byte-identical at the historical revision `8fe6e33` and at the local
+replay commit `2719f7b`, so the same line numbers identify both.
 
 No production-code suppression was added. The four remaining survivors are true
 equivalent mutants, so a suppression would hide a future change to the cast
@@ -151,11 +170,38 @@ argument without improving coverage.
 ## Verification rerun
 
 The 30 names were passed to one scoped `mutmut run` against a freshly
-regenerated sandbox, after the focused tests were split across three modules.
-The recorded statuses are 26 killed and 4 survived; the four survivors are the
-equivalent cast mutants listed above. Every killed mutant has at least one
+regenerated sandbox on the tree at commit `2719f7b`, after the focused tests
+were split across three modules and the active-app cases were parametrized. The
+exact invocation is recorded in
+[Sandbox execution checks](#sandbox-execution-checks). The recorded statuses
+are 26 killed and 4 survived; the four survivors are
+`current_result_backend_uses_rpc__mutmut_17`, `..._21`, `..._22` and `..._23`,
+the equivalent cast mutants listed above. Every killed mutant has at least one
 focused assertion that fails without the production change and passes when the
 mutant is not active.
+
+Each mutant diff was captured with:
+
+```sh
+while read -r name; do mutmut show "$name"; done < /tmp/issue-277-mutant-names.txt
+```
+
+The `Source` line and mutation text in Table 2 come from that output.
+
+The historical artefact was downloaded and cross-checked:
+
+```sh
+gh run download 40876764226 --repo leynos/falcon-correlate \
+  --name mutation-report-mutmut --dir /tmp/issue-277-artefact
+```
+
+`mutation-mutmut-results.txt` records the same 30 mutants as `survived`, and
+`mutants/mutmut-stats.json` records non-zero durations for the Celery tests in
+that sandbox, for example
+`test_publish_retries_failed_backend_inspection_without_losing_task_id` at
+0.006 s. Those statistics also map only two publish-signal tests to
+`_current_result_backend_uses_rpc`, which is the historical coverage gap the
+focused fallback tests now close.
 
 The focused tests are in:
 
