@@ -298,8 +298,8 @@ class TestPypiDownload:
         assert 2.5 <= elapsed < 10, (
             "the deadline must terminate the retry loop near its budget"
         )
-        assert 1 <= len(https_index_server.requests) <= 5, (
-            "curl must retry a few times before the deadline stops it"
+        assert 2 <= len(https_index_server.requests) <= 5, (
+            "curl must issue at least one retry before the deadline stops the loop"
         )
 
     def test_production_deadline_exceeds_the_curl_time_limits(self) -> None:
