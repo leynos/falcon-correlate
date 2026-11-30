@@ -7,6 +7,7 @@ pass through the same rendering checks as record attributes.
 from __future__ import annotations
 
 import logging
+import sys
 import typing as typ
 
 import pytest
@@ -16,6 +17,7 @@ from falcon_correlate.unittests.contextual_log_formatter_fixtures import (
     HOSTILE_TEXT,
     Unrenderable,
     make_record,
+    raise_value_error,
 )
 
 _ESCAPED_HOSTILE_TEXT = HOSTILE_TEXT.replace("\r", "\\r").replace("\n", "\\n")
@@ -31,6 +33,15 @@ class _ClassFieldRecord(logging.LogRecord):
     """Record subclass whose correlation ID is a class attribute."""
 
     correlation_id = "class-only"
+
+
+class _PropertyRecord(logging.LogRecord):
+    """Record subclass whose correlation ID property must not be evaluated."""
+
+    @property
+    def correlation_id(self) -> str:
+        """Fail if the formatter reads unused metadata through the instance."""
+        raise RuntimeError
 
 
 def _assert_single_safe_line(output: str) -> None:
@@ -181,6 +192,62 @@ def test_class_field_does_not_displace_default() -> None:
     )
     assert record.correlation_id == "class-only", (
         f"expected the class attribute unchanged, got {record.correlation_id!r}"
+    )
+
+
+@pytest.mark.parametrize("record_class", [_SlottedRecord, _ClassFieldRecord])
+@pytest.mark.parametrize(
+    ("fmt", "style"),
+    [
+        pytest.param("%(asctime)s|%(message)s", "%", id="percent"),
+        pytest.param("$asctime|$message", "$", id="template"),
+    ],
+)
+def test_unrendered_subclass_field_still_copies(
+    record_class: type[logging.LogRecord],
+    fmt: str,
+    style: typ.Literal["%", "$"],
+) -> None:
+    """A target attribute keeps base writes off the original even if unused."""
+    record = record_class(
+        "test.unrendered", logging.INFO, __file__, 1, "handled request", (), None
+    )
+    if record_class is _SlottedRecord:
+        typ.cast("_SlottedRecord", record).correlation_id = "slot-value"
+    try:
+        raise_value_error()
+    except ValueError:
+        record.exc_info = sys.exc_info()
+    original_value = getattr(record, "correlation_id", None)
+
+    output = ContextualLogFormatter(fmt, style=style).format(record)
+
+    assert "handled request" in output, f"expected the message, got {output!r}"
+    assert "message" not in record.__dict__, (
+        f"expected message to stay off the original, got {record.__dict__!r}"
+    )
+    assert "asctime" not in record.__dict__, (
+        f"expected asctime to stay off the original, got {record.__dict__!r}"
+    )
+    assert record.exc_text is None, (
+        f"expected exc_text to stay unset, got {record.exc_text!r}"
+    )
+    assert getattr(record, "correlation_id", None) == original_value, (
+        f"expected the target attribute unchanged, got {record.__dict__!r}"
+    )
+
+
+def test_unused_property_is_not_evaluated() -> None:
+    """Presence detection must not invoke an unrendered property getter."""
+    record = _PropertyRecord(
+        "test.property", logging.INFO, __file__, 1, "handled request", (), None
+    )
+
+    output = ContextualLogFormatter("%(message)s").format(record)
+
+    assert output == "handled request", f"expected the message, got {output!r}"
+    assert "message" not in record.__dict__, (
+        f"expected message to stay off the original, got {record.__dict__!r}"
     )
 
 

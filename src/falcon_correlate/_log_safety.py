@@ -179,19 +179,29 @@ def _fields_to_escape(
     conversions: dict[str, str],
     defaults: cabc.Mapping[str, object],
 ) -> tuple[list[str], list[str], list[str]]:
-    """Return record-dict, rendered-present and rendered-default field names."""
-    # ``logging.Formatter`` resolves fields from ``record.__dict__``, not from
-    # ``getattr``: a slotted or class-level attribute does not displace a
-    # default. Match that selection so both layers render the same value.
+    """Return present attributes, rendered record fields and rendered defaults."""
+    # The copy decision uses instance-dictionary or class-level presence, so a
+    # slotted or class-level target keeps base-formatter writes off the
+    # original without evaluating a property getter. Rendering follows
+    # ``logging.Formatter`` and resolves from ``record.__dict__``: a slotted or
+    # class-level attribute does not displace a default.
+    present_attrs = [
+        name
+        for name in LOG_FIELD_NAMES
+        if name in record.__dict__ or hasattr(type(record), name)
+    ]
     record_fields = record.__dict__
-    present = [name for name in LOG_FIELD_NAMES if name in record_fields]
-    rendered_present = [name for name in present if name in conversions]
+    rendered_present = [
+        name
+        for name in LOG_FIELD_NAMES
+        if name in record_fields and name in conversions
+    ]
     rendered_defaults = [
         name
         for name in LOG_FIELD_NAMES
         if name not in record_fields and name in conversions and name in defaults
     ]
-    return present, rendered_present, rendered_defaults
+    return present_attrs, rendered_present, rendered_defaults
 
 
 def copy_with_escaped_fields(
@@ -208,10 +218,10 @@ def copy_with_escaped_fields(
     # field absent from the record may come from ``defaults``; escaping it on
     # the copy preserves record precedence and leaves the mapping unchanged.
     default_values = defaults or {}
-    present, rendered_present, rendered_defaults = _fields_to_escape(
+    present_attrs, rendered_present, rendered_defaults = _fields_to_escape(
         record, conversions, default_values
     )
-    if not present and not rendered_defaults:
+    if not present_attrs and not rendered_defaults:
         return None
 
     escaped_record = copy.copy(record)
