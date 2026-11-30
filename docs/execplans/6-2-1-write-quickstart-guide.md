@@ -854,3 +854,7 @@ design, roadmap, contents, and README documentation.
 fixes. Added progress, observations, decisions, and outcomes for the
 `origin/main` rebase, the Markdown hook failure, and the hosted `ty 0.0.53`
 `ContextVar.reset` diagnostic.
+
+2026-12-01: Corrected the historical ADR naming convention to
+`docs/adrs/adr-nnnn-title-slug.md`, matching the four-digit path cited in the
+same documentation-conventions bullet.
