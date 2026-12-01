@@ -56,6 +56,9 @@
 - [Celery backend mutation survivors](debugging/issue-277-celery-backend-mutation-survivors.md)
   records the scoped rerun of 30 survivors in the Celery result-backend helpers
   and the disposition of each mutant.
+- [Celery publish mutation survivors](debugging/issue-278-celery-publish-mutation-survivors.md)
+  records the seven publish-boundary survivors from the scheduled mutation run,
+  their exact diffs, and their dispositions.
 
 ## Planning documents
 

@@ -207,26 +207,40 @@ def test_unavailable_celery_signals_reports_warning(
 
 
 @pytest.mark.parametrize(
-    "publisher_state", ["send_task_unavailable", "assignment_rejected"]
+    "publisher_scenario",
+    [
+        "send_task_unavailable",
+        "send_task_attribute_missing",
+        "assignment_rejected",
+    ],
 )
 def test_unavailable_publisher_context_reports_warning(
     signal_module: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    publisher_state: str,
+    publisher_scenario: str,
 ) -> None:
     """Connected signals must not falsely imply publisher context was installed."""
     app = _App()
-    if publisher_state == "send_task_unavailable":
-        monkeypatch.setattr(app, "send_task", None)
-    else:
+    match publisher_scenario:
+        case "send_task_unavailable":
+            monkeypatch.setattr(app, "send_task", None)
+            expected_state = "send_task_unavailable"
+        case "send_task_attribute_missing":
+            monkeypatch.delattr(_App, "send_task")
+            expected_state = "send_task_unavailable"
+        case "assignment_rejected":
 
-        def reject_assignment(self: _App, name: str, value: object) -> None:
-            """Model a publisher whose attributes cannot be assigned."""
-            msg = "secret-password in an assignment failure"
-            raise AttributeError(msg)
+            def reject_assignment(self: _App, name: str, value: object) -> None:
+                """Model a publisher whose attributes cannot be assigned."""
+                msg = "secret-password in an assignment failure"
+                raise AttributeError(msg)
 
-        monkeypatch.setattr(_App, "__setattr__", reject_assignment)
+            monkeypatch.setattr(_App, "__setattr__", reject_assignment)
+            expected_state = "assignment_rejected"
+        case _:
+            msg = f"Unexpected publisher scenario: {publisher_scenario!r}"
+            raise AssertionError(msg)
 
     configure_celery_correlation(typ.cast("_CeleryAppLike", app))
 
@@ -239,7 +253,7 @@ def test_unavailable_publisher_context_reports_warning(
     assert getattr(record, "registration_state", None) == "incomplete", (
         "Unavailable publisher context should mark setup as incomplete."
     )
-    assert getattr(record, "publisher_context_state", None) == publisher_state, (
+    assert getattr(record, "publisher_context_state", None) == expected_state, (
         "The record should identify the publisher-context outcome."
     )
     assert getattr(record, "before_task_publish_state", None) == "connected", (
