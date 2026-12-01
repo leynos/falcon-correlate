@@ -212,19 +212,63 @@ def test_fallback_verdict_is_not_cached(
     )
 
 
-def test_fallback_publish_preserves_properties_for_rpc_current_app(
-    isolated_context: cabc.Callable[[cabc.Callable[[], None]], None],
+class _FallbackCase(typ.NamedTuple):
+    """Inputs for one real-fallback property-preservation case."""
+
+    app_name: str
+    backend_uri: str
+    is_inspection_failing: bool
+
+
+def _install_fallback_current_app(
     monkeypatch: pytest.MonkeyPatch,
+    case: _FallbackCase,
 ) -> None:
-    """The real fallback keeps the task ID after an RPC verdict."""
+    """Point Celery's current app at a test app, optionally failing inspection."""
     celery_module = importlib.import_module("celery")
-    rpc_app = Celery(
-        "fallback-publish-rpc-app",
-        backend="rpc://",
+    current_app = Celery(
+        case.app_name,
+        backend=case.backend_uri,
         broker="memory://",
         set_as_current=False,
     )
-    monkeypatch.setattr(celery_module, "current_app", rpc_app)
+    if case.is_inspection_failing:
+        monkeypatch.setattr(
+            current_app.backend,
+            "as_uri",
+            mock.Mock(side_effect=RuntimeError("inspection failed")),
+        )
+    monkeypatch.setattr(celery_module, "current_app", current_app)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            _FallbackCase(
+                app_name="fallback-publish-rpc-app",
+                backend_uri="rpc://",
+                is_inspection_failing=False,
+            ),
+            id="rpc-backend",
+        ),
+        pytest.param(
+            _FallbackCase(
+                app_name="fallback-publish-failing-app",
+                backend_uri="cache+memory://",
+                is_inspection_failing=True,
+            ),
+            id="failed-inspection",
+        ),
+    ],
+)
+def test_fallback_publish_preserves_properties(
+    isolated_context: cabc.Callable[[cabc.Callable[[], None]], None],
+    monkeypatch: pytest.MonkeyPatch,
+    case: _FallbackCase,
+) -> None:
+    """The real fallback keeps the task ID after RPC or failed inspection."""
+    _install_fallback_current_app(monkeypatch, case)
     properties: dict[str, object] = {
         "correlation_id": "celery-task-id",
         "reply_to": "results-queue",
@@ -234,7 +278,7 @@ def test_fallback_publish_preserves_properties_for_rpc_current_app(
         """Publish through the handler with an ambient request correlation ID."""
         correlation_id_var.set("request-correlation-id")
         propagate_correlation_id_to_celery(
-            sender="fallback-rpc-publish-task",
+            sender=case.app_name,
             properties=properties,
         )
 
@@ -243,43 +287,4 @@ def test_fallback_publish_preserves_properties_for_rpc_current_app(
     assert properties == {
         "correlation_id": "celery-task-id",
         "reply_to": "results-queue",
-    }, "an RPC fallback must leave every publish property unchanged"
-
-
-def test_fallback_publish_preserves_task_id_when_inspection_fails(
-    isolated_context: cabc.Callable[[cabc.Callable[[], None]], None],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The real fallback keeps the task ID when inspection is inconclusive."""
-    celery_module = importlib.import_module("celery")
-    failing_app = Celery(
-        "fallback-publish-failing-app",
-        backend="cache+memory://",
-        broker="memory://",
-        set_as_current=False,
-    )
-    monkeypatch.setattr(
-        failing_app.backend,
-        "as_uri",
-        mock.Mock(side_effect=RuntimeError("inspection failed")),
-    )
-    monkeypatch.setattr(celery_module, "current_app", failing_app)
-    properties: dict[str, object] = {
-        "correlation_id": "celery-task-id",
-        "reply_to": "results-queue",
-    }
-
-    def _logic() -> None:
-        """Publish through the handler with an ambient request correlation ID."""
-        correlation_id_var.set("request-correlation-id")
-        propagate_correlation_id_to_celery(
-            sender="fallback-failing-publish-task",
-            properties=properties,
-        )
-
-    isolated_context(_logic)
-
-    assert properties == {
-        "correlation_id": "celery-task-id",
-        "reply_to": "results-queue",
-    }, "an inconclusive inspection must leave every publish property unchanged"
+    }, "an RPC or inconclusive fallback must leave every publish property unchanged"
