@@ -56,16 +56,21 @@ survivor. The scoped rerun below does.
 
 ## Sandbox execution checks
 
-Every manual reproduction must run with the mutmut sandbox as the working
-directory. Running the tests from the repository root makes pytest prepend the
-repository `src` directory to `sys.path`, so the **unmutated** production
-module is imported even when `MUTANT_UNDER_TEST` is set. An earlier attempt
-used that arrangement and appeared to prove that equivalent mutants were
-killed; that result was invalid.
+Manual pytest runs that reproduce a single mutant must use the mutmut sandbox
+(`mutants/`) as the working directory. Running them from the repository root
+makes pytest prepend the repository `src` directory to `sys.path`, so the
+**unmutated** production module is imported even when `MUTANT_UNDER_TEST` is
+set. An earlier attempt used that arrangement and appeared to prove that
+equivalent mutants were killed; that result was invalid.
 
-The trustworthy checks were:
+The scoped `mutmut` invocation, in contrast, runs from the repository root:
+mutmut copies the tree into `mutants/` and runs pytest there itself. This
+command derives the 30 selectors from the appendix before invoking mutmut:
 
 ```sh
+grep -oE '^### `falcon_correlate\.celery\.x[^:]+' \
+  docs/debugging/issue-277-celery-backend-mutation-survivors.md |
+  sed -E 's/^### `//' > /tmp/issue-277-mutant-names.txt
 tmpdir=$(mktemp -d "${HOME:?}/falcon-correlate-mutation.XXXXXX")
 TMPDIR="$tmpdir" uv run --with mutmut==3.6.0 mutmut run \
   $(cat /tmp/issue-277-mutant-names.txt)
@@ -207,17 +212,9 @@ The historical baseline used the shared mutation workflow's derived module glob,
 downloaded artefact described below; the local replay above is separate
 evidence bound to these hashes.
 
-The mutant selector list is derived from the appendix's headings, so the record
-does not depend on an author-local scratch file:
-
-```sh
-grep -oE '^### `falcon_correlate\.celery\.x[^:]+' \
-  docs/debugging/issue-277-celery-backend-mutation-survivors.md |
-  sed -E 's/^### `//' > /tmp/issue-277-mutant-names.txt
-tmpdir=$(mktemp -d "${HOME:?}/falcon-correlate-mutation.XXXXXX")
-TMPDIR="$tmpdir" uv run --with mutmut==3.6.0 mutmut run \
-  $(cat /tmp/issue-277-mutant-names.txt)
-```
+The mutant selector list is derived from the appendix's headings, as shown in
+[Sandbox execution checks](#sandbox-execution-checks), so the record does not
+depend on an author-local scratch file.
 
 Each mutant diff was captured with `mutmut show <name>`; the verbatim output,
 including each mutant's recorded status, is in
