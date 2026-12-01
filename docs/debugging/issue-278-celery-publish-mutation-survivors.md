@@ -85,19 +85,34 @@ checkout before mutation is applied.
 
 ### Head-sandbox verification
 
-After the fixes, a freshly generated `mutants/` sandbox at the branch head ran
-the two new tests with Celery installed:
+After the fixes and the rebase onto `06843df`, a freshly generated `mutants/`
+sandbox ran the witness tests with Celery installed:
 
 ```text
 falcon_correlate: .../mutants/src/falcon_correlate/__init__.py
 celery: 5.6.3
-...::test_publish_diagnostic_reports_task_name_when_backend_inspection_fails PASSED
+...::test_publish_preserves_task_id_and_logs_sender_when_inspection_fails PASSED
 ...::test_missing_send_task_attribute_leaves_publishing_unavailable PASSED
-2 passed in 0.41s
+...::test_unavailable_publisher_context_reports_warning[send_task_unavailable] PASSED
+...::test_unavailable_publisher_context_reports_warning[send_task_attribute_missing] PASSED
+...::test_unavailable_publisher_context_reports_warning[assignment_rejected] PASSED
+5 passed, 13 deselected in 0.41s
 ```
 
-The dependency-free diagnostics parameter also runs in that sandbox, so the
-boundary is covered both with a real Celery app and without importing Celery.
+No test was skipped. The dependency-free diagnostics parameters also run in
+that sandbox, so the boundary is covered both with a real Celery app and
+without importing Celery.
+
+### Rebase reconciliation
+
+Main merged the backend-verdict investigation ([#277][issue-277]) at `06843df`
+while this branch was in review. That change added
+`test_publish_preserves_task_id_and_logs_sender_when_inspection_fails`, which
+asserts the same failed-inspection diagnostic with the publishing task name.
+This branch was rebased onto `06843df`; the equivalent test added here was
+removed to avoid duplicate coverage, and the scoped rerun confirms the
+inherited test still kills both task-name mutants. The debugging-record list in
+`docs/contents.md` keeps both investigations.
 
 ### Reproduction note for the current head
 
@@ -147,15 +162,15 @@ exact pairs below come from `mutmut show` at that revision.
 +            publishing_app, )
 ```
 
-| Historical mutant                                 | Line | Mutation                                   | Disposition | Witness test                                                              |
-| ------------------------------------------------- | ---- | ------------------------------------------ | ----------- | ------------------------------------------------------------------------- |
-| `x__configure_app_send_task_context__mutmut_9`    | 185  | Remove the `None` default from `getattr`   | Killed      | `test_missing_send_task_attribute_leaves_publishing_unavailable`          |
-| `x_propagate_correlation_id_to_celery__mutmut_2`  | 115  | Replace the `typing.cast` type with `None` | Equivalent  | `typing.cast` returns its second argument; the type is not evaluated      |
-| `x_propagate_correlation_id_to_celery__mutmut_6`  | 115  | Wrap the `typing.cast` type string in `XX` | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`                 |
-| `x_propagate_correlation_id_to_celery__mutmut_7`  | 115  | Lower-case the `typing.cast` type string   | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`                 |
-| `x_propagate_correlation_id_to_celery__mutmut_8`  | 115  | Upper-case the `typing.cast` type string   | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`                 |
-| `x_propagate_correlation_id_to_celery__mutmut_20` | 130  | Forward `task_name=None`                   | Killed      | `test_publish_diagnostic_reports_task_name_when_backend_inspection_fails` |
-| `x_propagate_correlation_id_to_celery__mutmut_22` | 130  | Drop the `task_name=sender` argument       | Killed      | `test_publish_diagnostic_reports_task_name_when_backend_inspection_fails` |
+| Historical mutant                                 | Line | Mutation                                   | Disposition | Witness test                                                           |
+| ------------------------------------------------- | ---- | ------------------------------------------ | ----------- | ---------------------------------------------------------------------- |
+| `x__configure_app_send_task_context__mutmut_9`    | 185  | Remove the `None` default from `getattr`   | Killed      | `test_missing_send_task_attribute_leaves_publishing_unavailable`       |
+| `x_propagate_correlation_id_to_celery__mutmut_2`  | 115  | Replace the `typing.cast` type with `None` | Equivalent  | `typing.cast` returns its second argument; the type is not evaluated   |
+| `x_propagate_correlation_id_to_celery__mutmut_6`  | 115  | Wrap the `typing.cast` type string in `XX` | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`              |
+| `x_propagate_correlation_id_to_celery__mutmut_7`  | 115  | Lower-case the `typing.cast` type string   | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`              |
+| `x_propagate_correlation_id_to_celery__mutmut_8`  | 115  | Upper-case the `typing.cast` type string   | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`              |
+| `x_propagate_correlation_id_to_celery__mutmut_20` | 130  | Forward `task_name=None`                   | Killed      | `test_publish_preserves_task_id_and_logs_sender_when_inspection_fails` |
+| `x_propagate_correlation_id_to_celery__mutmut_22` | 130  | Drop the `task_name=sender` argument       | Killed      | `test_publish_preserves_task_id_and_logs_sender_when_inspection_fails` |
 
 _Table 2: Disposition of the seven scoped survivors._
 
@@ -180,11 +195,16 @@ Under the mutant, configuration raises `AttributeError` in both cases.
 
 `task_name` reaches observable behaviour only when backend inspection raises:
 `_app_backend_uses_rpc` then logs a debug record naming the publishing task.
-Successful inspection never reads the argument, which is why the existing
-publish tests did not notice its removal. The new test forces a backend URI
-failure during a configured-app publish, asserts that Celery's task ID is
-preserved, and asserts that the debug record identifies the task name. Both
-task-name mutants fail that assertion.
+Successful inspection never reads the argument, which is why the earlier
+publish tests did not notice its removal.
+
+The rebase onto `06843df` brought #277's
+`test_publish_preserves_task_id_and_logs_sender_when_inspection_fails`, which
+publishes a registered task with a failing backend and asserts the exact
+diagnostic, including `'failing-inspection-publish-task'`. That test kills both
+task-name mutants; the equivalent test added on this branch before the rebase
+was removed to avoid duplicate coverage. The scoped rerun still reports both
+mutants killed.
 
 ### Equivalent `typing.cast` mutations
 
@@ -254,8 +274,8 @@ Each killing test was also checked individually with `mutmut apply`:
   `test_unavailable_publisher_context_reports_warning[send_task_attribute_missing]`
   with the expected `AttributeError`.
 - `x_propagate_correlation_id_to_celery__mutmut_17` and `mutmut_19` fail
-  `test_publish_diagnostic_reports_task_name_when_backend_inspection_fails`
-  because the diagnostic omits the publishing task name.
+  `test_publish_preserves_task_id_and_logs_sender_when_inspection_fails`,
+  inherited from #277, because the diagnostic omits the publishing task name.
 
 Each test passes against the unmodified implementation.
 

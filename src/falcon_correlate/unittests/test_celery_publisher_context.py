@@ -355,51 +355,6 @@ def test_handler_falls_back_when_no_configured_app_owns_task(
     )
 
 
-def test_publish_diagnostic_reports_task_name_when_backend_inspection_fails(
-    isolated_context: cabc.Callable[[cabc.Callable[[], None]], None],
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A failed inspection should name the publishing task in its diagnostic."""
-    celery_app = Celery(
-        "publish-inspection-failure-app",
-        backend="cache+memory://",
-        broker="memory://",
-        set_as_current=False,
-    )
-    backend_error = mock.Mock(side_effect=RuntimeError("backend unavailable"))
-    monkeypatch.setattr(celery_app.backend, "as_uri", backend_error)
-    configure_celery_correlation(celery_app)
-
-    with (
-        caplog.at_level(logging.DEBUG, logger="falcon_correlate.celery"),
-        mock.patch("kombu.Producer.publish", autospec=True) as publish,
-    ):
-
-        def _logic() -> None:
-            """Publish once while the configured backend cannot be inspected."""
-            correlation_id_var.set("request-correlation-id")
-            celery_app.send_task(
-                "publish-inspection-failure-task",
-                task_id="preserved-task-id",
-            )
-
-        isolated_context(_logic)
-
-    assert publish.call_count == 1, "the task should be published once"
-    assert publish.call_args.kwargs["correlation_id"] == "preserved-task-id", (
-        "an unknown backend verdict must preserve Celery's task ID"
-    )
-    diagnostic_messages = [
-        record.getMessage()
-        for record in caplog.records
-        if record.name == "falcon_correlate.celery"
-    ]
-    assert any(
-        "publish-inspection-failure-task" in message for message in diagnostic_messages
-    ), "the backend diagnostic should identify the publishing task"
-
-
 def test_missing_send_task_attribute_leaves_publishing_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
