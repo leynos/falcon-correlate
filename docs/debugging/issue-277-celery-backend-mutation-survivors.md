@@ -35,9 +35,10 @@ evidence from the rerun.
 | Historical artefact     | [12898890551][artefact]                                  |
 | Historical revision     | `8fe6e33aa4b2681574ec6dd593e8bb794f3d177e`               |
 | Mutmut version          | 3.6.0                                                    |
+| Local tool versions     | uv 0.13.2, Python 3.15.2, Celery 5.6.3                   |
 | Historical counts       | 210 killed, 40 survived, 587 not checked                 |
 | Scoped survivors        | 30, across the three helpers above                       |
-| Local rerun revision    | `26bd57f`, replayed on `764975d`                         |
+| Local rerun tree        | `764975d` base; SHA-256 binding below                    |
 | Local rerun result      | 26 killed, 4 justified equivalents, 0 unchecked in scope |
 
 _Table 1: Revisions, tooling, and scoped counts._
@@ -65,8 +66,9 @@ killed; that result was invalid.
 The trustworthy checks were:
 
 ```sh
-TMPDIR=/home/leynos/tmp/falcon-correlate-pytest \
-  uv run --with mutmut==3.6.0 mutmut run $(cat /tmp/issue-277-mutant-names.txt)
+tmpdir=$(mktemp -d "${HOME:?}/falcon-correlate-mutation.XXXXXX")
+TMPDIR="$tmpdir" uv run --with mutmut==3.6.0 mutmut run \
+  $(cat /tmp/issue-277-mutant-names.txt)
 ```
 
 and, for one mutant at a time, a harness that changes into `mutants/` before
@@ -160,8 +162,8 @@ change observable behaviour.
 _Table 2: Disposition of the 30 scoped survivors._
 
 The `Source` column gives the line in `src/falcon_correlate/celery.py`. The
-file is byte-identical at the historical revision `8fe6e33` and at the local
-replay commit `26bd57f`, so the same line numbers identify both.
+file is byte-identical at the historical revision `8fe6e33` and at the replay
+tree bound above, so the same line numbers identify both.
 
 No production-code suppression was added. The four remaining survivors are true
 equivalent mutants, so a suppression would hide a future change to the cast
@@ -170,7 +172,7 @@ argument without improving coverage.
 ## Verification rerun
 
 The 30 names were passed to one scoped `mutmut run` against a freshly
-regenerated sandbox on the tree at commit `26bd57f`, after the focused tests
+regenerated sandbox on the replay tree bound below, after the focused tests
 were split across three modules and the active-app cases were parametrized. The
 exact invocation is recorded in
 [Sandbox execution checks](#sandbox-execution-checks). The recorded statuses
@@ -180,6 +182,31 @@ the equivalent cast mutants listed above. Every killed mutant has at least one
 focused assertion that fails without the production change and passes when the
 mutant is not active.
 
+### Replay binding
+
+The replay and the captured diffs were produced from a tree at base `764975d`
+whose mutated production file and test-selection files had these SHA-256
+digests:
+
+```text
+d1181d010c3d0f24182eb332b5e9b8887344f5ccb7c504f3f884a19751e90bb4  src/falcon_correlate/celery.py
+401940632e74b04a940b262a73c69b0ac36e0d40e02b7fd5a46c8aced1392106  src/falcon_correlate/unittests/test_celery_app_resolution.py
+b032a5597efb2edc5969d346f99abffb92f07402103a58bac7e1593cfc806543  src/falcon_correlate/unittests/test_celery_backend_verdicts.py
+06b41162413af09d4e36a831db88fe6e387587b407b6951d961fa49f25181add  src/falcon_correlate/unittests/test_celery_publisher_context.py
+bc78b66e8faef164d9861631f27507ade0d020adb83e5c64af011763750714a9  src/falcon_correlate/unittests/celery_backend_test_doubles.py
+66d7189a5fd0432432294d86e5db164524a144a9db2ce4beac4f8cc8a2340133  src/falcon_correlate/unittests/optional_celery_dependency_helpers.py
+```
+
+Verify them with `sha256sum <path>` in the checkout. The production file is
+byte-identical at the historical revision `8fe6e33`, so the mutation text and
+`Source` lines apply to the recorded baseline as well.
+
+The historical baseline used the shared mutation workflow's derived module glob,
+`mutmut run 'falcon_correlate.celery.*'`, at `8fe6e33` with mutmut 3.6.0
+(issue #277 Coding Plan, Design Choice 1). Its recorded results are the
+downloaded artefact described below; the local replay above is separate
+evidence bound to these hashes.
+
 The mutant selector list is derived from the appendix's headings, so the record
 does not depend on an author-local scratch file:
 
@@ -187,8 +214,9 @@ does not depend on an author-local scratch file:
 grep -oE '^### `falcon_correlate\.celery\.x[^:]+' \
   docs/debugging/issue-277-celery-backend-mutation-survivors.md |
   sed -E 's/^### `//' > /tmp/issue-277-mutant-names.txt
-TMPDIR=/home/leynos/tmp/falcon-correlate-pytest \
-  uv run --with mutmut==3.6.0 mutmut run $(cat /tmp/issue-277-mutant-names.txt)
+tmpdir=$(mktemp -d "${HOME:?}/falcon-correlate-mutation.XXXXXX")
+TMPDIR="$tmpdir" uv run --with mutmut==3.6.0 mutmut run \
+  $(cat /tmp/issue-277-mutant-names.txt)
 ```
 
 Each mutant diff was captured with `mutmut show <name>`; the verbatim output,
@@ -211,12 +239,12 @@ that sandbox, for example
 `_current_result_backend_uses_rpc`, which is the historical coverage gap the
 focused fallback tests now close.
 
-The original-issue assessment identified two follow-ups, both now closed. Two
-handler-level tests patch `celery.current_app` without stubbing
-`_current_result_backend_uses_rpc`: one asserts that an RPC active app leaves
-the full properties mapping unchanged, and one asserts the same for a failed
-inspection. The unavailable-Celery test now describes the non-RPC verdict it
-asserts instead of claiming that the helper preserves the task ID on its own.
+The original-issue assessment identified two follow-ups, both now closed. One
+parametrized handler-level test patches `celery.current_app` without stubbing
+`_current_result_backend_uses_rpc`; its two cases assert that an RPC active app
+and a failed inspection each leave the full properties mapping unchanged. The
+unavailable-Celery test now describes the non-RPC verdict it asserts instead of
+claiming that the helper preserves the task ID on its own.
 
 The incorporated plan named the two existing Celery test modules. Expanding the
 coverage pushed the combined module past the repository's 400-line limit, so
@@ -251,10 +279,9 @@ Shared doubles for the backend inspection tests live in
 ## Appendix: captured `mutmut show` output
 
 The following is the verbatim `mutmut show` output for the 30 scoped mutants,
-captured at `26bd57f` with the sandbox regenerated by the scoped run. Each
-block starts with the mutant name and its recorded status together with the
-exact diff, so this appendix is the per-mutant result record as well as the
-mutation text quoted in Table 2.
+captured from the replay tree bound above. Each block starts with the mutant
+name and its recorded status together with the exact diff, so this appendix is
+the per-mutant result record as well as the mutation text quoted in Table 2.
 
 ### `falcon_correlate.celery.x__app_backend_uses_rpc__mutmut_16: killed`
 
