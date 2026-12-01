@@ -100,11 +100,11 @@ def test_current_result_backend_uses_rpc_with_none_current_app(
 def test_current_result_backend_uses_rpc_when_celery_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An unavailable Celery import preserves task-ID correlation."""
+    """An unavailable Celery import is treated as non-RPC."""
     monkeypatch.setitem(sys.modules, "celery", None)
 
     assert _current_result_backend_uses_rpc() is False, (
-        "an unavailable Celery import should preserve task-ID correlation"
+        "an unavailable Celery import should be treated as non-RPC"
     )
 
 
@@ -210,3 +210,76 @@ def test_fallback_verdict_is_not_cached(
     assert non_rpc_app not in falcon_celery._configured_app_backend_rpc_verdicts, (
         "the active-app fallback must not populate the configured-app cache"
     )
+
+
+def test_fallback_publish_preserves_properties_for_rpc_current_app(
+    isolated_context: cabc.Callable[[cabc.Callable[[], None]], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real fallback keeps the task ID after an RPC verdict."""
+    celery_module = importlib.import_module("celery")
+    rpc_app = Celery(
+        "fallback-publish-rpc-app",
+        backend="rpc://",
+        broker="memory://",
+        set_as_current=False,
+    )
+    monkeypatch.setattr(celery_module, "current_app", rpc_app)
+    properties: dict[str, object] = {
+        "correlation_id": "celery-task-id",
+        "reply_to": "results-queue",
+    }
+
+    def _logic() -> None:
+        """Publish through the handler with an ambient request correlation ID."""
+        correlation_id_var.set("request-correlation-id")
+        propagate_correlation_id_to_celery(
+            sender="fallback-rpc-publish-task",
+            properties=properties,
+        )
+
+    isolated_context(_logic)
+
+    assert properties == {
+        "correlation_id": "celery-task-id",
+        "reply_to": "results-queue",
+    }, "an RPC fallback must leave every publish property unchanged"
+
+
+def test_fallback_publish_preserves_task_id_when_inspection_fails(
+    isolated_context: cabc.Callable[[cabc.Callable[[], None]], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real fallback keeps the task ID when inspection is inconclusive."""
+    celery_module = importlib.import_module("celery")
+    failing_app = Celery(
+        "fallback-publish-failing-app",
+        backend="cache+memory://",
+        broker="memory://",
+        set_as_current=False,
+    )
+    monkeypatch.setattr(
+        failing_app.backend,
+        "as_uri",
+        mock.Mock(side_effect=RuntimeError("inspection failed")),
+    )
+    monkeypatch.setattr(celery_module, "current_app", failing_app)
+    properties: dict[str, object] = {
+        "correlation_id": "celery-task-id",
+        "reply_to": "results-queue",
+    }
+
+    def _logic() -> None:
+        """Publish through the handler with an ambient request correlation ID."""
+        correlation_id_var.set("request-correlation-id")
+        propagate_correlation_id_to_celery(
+            sender="fallback-failing-publish-task",
+            properties=properties,
+        )
+
+    isolated_context(_logic)
+
+    assert properties == {
+        "correlation_id": "celery-task-id",
+        "reply_to": "results-queue",
+    }, "an inconclusive inspection must leave every publish property unchanged"
