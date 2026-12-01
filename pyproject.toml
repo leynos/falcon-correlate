@@ -259,8 +259,9 @@ pytest_add_cli_args_test_selection = [
 do_not_mutate = ["src/falcon_correlate/unittests/*"]
 # mutmut 3.6 only recognizes "# pragma: no mutate" on whole statement lines,
 # block headers, and standalone comment lines, not on continuation lines.
-# typing.cast's first argument is a static-only type expression that is never
-# evaluated at runtime, so mutating that string is behaviourally inert. This
+# Python evaluates both arguments, then typing.cast ignores its first argument
+# and returns the second unchanged. That first argument here is a side-effect
+# free type string, so mutating this literal is behaviourally inert. This
 # pattern names the one affected line exactly.
 do_not_mutate_patterns = [
     '^\s*"cabc\.MutableMapping\[str, object\] \| None",$',

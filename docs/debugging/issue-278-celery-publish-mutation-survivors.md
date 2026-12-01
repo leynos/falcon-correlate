@@ -162,15 +162,15 @@ exact pairs below come from `mutmut show` at that revision.
 +            publishing_app, )
 ```
 
-| Historical mutant                                 | Line | Mutation                                   | Disposition | Witness test                                                           |
-| ------------------------------------------------- | ---- | ------------------------------------------ | ----------- | ---------------------------------------------------------------------- |
-| `x__configure_app_send_task_context__mutmut_9`    | 185  | Remove the `None` default from `getattr`   | Killed      | `test_missing_send_task_attribute_leaves_publishing_unavailable`       |
-| `x_propagate_correlation_id_to_celery__mutmut_2`  | 115  | Replace the `typing.cast` type with `None` | Equivalent  | `typing.cast` returns its second argument; the type is not evaluated   |
-| `x_propagate_correlation_id_to_celery__mutmut_6`  | 115  | Wrap the `typing.cast` type string in `XX` | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`              |
-| `x_propagate_correlation_id_to_celery__mutmut_7`  | 115  | Lower-case the `typing.cast` type string   | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`              |
-| `x_propagate_correlation_id_to_celery__mutmut_8`  | 115  | Upper-case the `typing.cast` type string   | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`              |
-| `x_propagate_correlation_id_to_celery__mutmut_20` | 130  | Forward `task_name=None`                   | Killed      | `test_publish_preserves_task_id_and_logs_sender_when_inspection_fails` |
-| `x_propagate_correlation_id_to_celery__mutmut_22` | 130  | Drop the `task_name=sender` argument       | Killed      | `test_publish_preserves_task_id_and_logs_sender_when_inspection_fails` |
+| Historical mutant                                 | Line | Mutation                                   | Disposition | Witness test                                                             |
+| ------------------------------------------------- | ---- | ------------------------------------------ | ----------- | ------------------------------------------------------------------------ |
+| `x__configure_app_send_task_context__mutmut_9`    | 185  | Remove the `None` default from `getattr`   | Killed      | `test_missing_send_task_attribute_leaves_publishing_unavailable`         |
+| `x_propagate_correlation_id_to_celery__mutmut_2`  | 115  | Replace the `typing.cast` type with `None` | Equivalent  | `typing.cast` ignores its first argument; the string has no side effects |
+| `x_propagate_correlation_id_to_celery__mutmut_6`  | 115  | Wrap the `typing.cast` type string in `XX` | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`                |
+| `x_propagate_correlation_id_to_celery__mutmut_7`  | 115  | Lower-case the `typing.cast` type string   | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`                |
+| `x_propagate_correlation_id_to_celery__mutmut_8`  | 115  | Upper-case the `typing.cast` type string   | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`                |
+| `x_propagate_correlation_id_to_celery__mutmut_20` | 130  | Forward `task_name=None`                   | Killed      | `test_publish_preserves_task_id_and_logs_sender_when_inspection_fails`   |
+| `x_propagate_correlation_id_to_celery__mutmut_22` | 130  | Drop the `task_name=sender` argument       | Killed      | `test_publish_preserves_task_id_and_logs_sender_when_inspection_fails`   |
 
 _Table 2: Disposition of the seven scoped survivors._
 
@@ -208,10 +208,10 @@ mutants killed.
 
 ### Equivalent `typing.cast` mutations
 
-`typing.cast` returns its second argument unchanged at runtime; the first
-argument exists only for static type checkers. Replacing it with `None` or
-mutating the string cannot change behaviour, so no test can observe those
-mutants.
+`typing.cast` evaluates both arguments, ignores the first, and returns the
+second unchanged. The first argument here is a side-effect-free type string, so
+replacing it with `None` or mutating the string cannot change behaviour and no
+test can observe those mutants.
 
 Three of the four string mutations are removed by a precise
 `do_not_mutate_patterns` entry. An inline `# pragma: no mutate` is ineffective
