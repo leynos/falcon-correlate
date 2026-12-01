@@ -68,13 +68,22 @@ mutmut copies the tree into `mutants/` and runs pytest there itself. This
 command derives the 30 selectors from the appendix before invoking mutmut:
 
 ```sh
+tmpdir=$(mktemp -d "${HOME:?}/falcon-correlate-mutation.XXXXXX") || exit 1
+names="$tmpdir/mutant-names.txt"
 grep -oE '^### `falcon_correlate\.celery\.x[^:]+' \
   docs/debugging/issue-277-celery-backend-mutation-survivors.md |
-  sed -E 's/^### `//' > /tmp/issue-277-mutant-names.txt
-tmpdir=$(mktemp -d "${HOME:?}/falcon-correlate-mutation.XXXXXX")
-TMPDIR="$tmpdir" uv run --with mutmut==3.6.0 mutmut run \
-  $(cat /tmp/issue-277-mutant-names.txt)
+  sed -E 's/^### `//' > "$names"
+if [ "$(sort -u "$names" | wc -l)" -ne 30 ]; then
+  echo "expected 30 unique mutant names in $names" >&2
+  exit 1
+fi
+TMPDIR="$tmpdir" uv run --with mutmut==3.6.0 mutmut run $(cat "$names")
 ```
+
+The selector file lives inside the private temporary directory, and the command
+stops before invoking mutmut if the extraction does not produce exactly 30
+unique names; an empty or partial extraction therefore cannot run a different
+scope.
 
 and, for one mutant at a time, a harness that changes into `mutants/` before
 calling `pytest.main` with mutmut's own arguments. The private `TMPDIR` keeps
