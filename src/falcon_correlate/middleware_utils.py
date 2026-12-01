@@ -1,10 +1,11 @@
 """Runtime helpers for Falcon correlation middleware.
 
-This module owns context-variable management, the contextual logging filter,
-and UUID generation and validation tooling for the correlation middleware. Its
-key exports include ``correlation_id_var``, ``user_id_var``,
+This module owns context-variable management, the contextual logging filter
+and formatter, and UUID generation and validation tooling for the correlation
+middleware. Its key exports include ``correlation_id_var``, ``user_id_var``,
 ``CORRELATION_ID_RESET_TOKEN_ATTR``, ``ContextualLogFilter``,
-``default_uuid7_generator``, and ``default_uuid_validator``.
+``ContextualLogFormatter``, ``default_uuid7_generator``, and
+``default_uuid_validator``.
 
 Both ``middleware.py`` and ``middleware_config.py`` import this module, and it
 does not import from either of them. That boundary keeps the shared runtime
@@ -16,7 +17,13 @@ from __future__ import annotations
 import contextvars
 import importlib
 import logging
+import typing as typ
 import uuid
+
+from ._log_safety import copy_with_escaped_fields, field_conversions
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 correlation_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "correlation_id", default=None
@@ -35,7 +42,12 @@ RECOMMENDED_LOG_FORMAT: str = (
     "%(asctime)s - [%(levelname)s] - [%(correlation_id)s] - "
     "[%(user_id)s] - %(name)s - %(message)s"
 )
-"""Logging format string including correlation and user ID placeholders."""
+"""Logging format string including correlation and user ID placeholders.
+
+Pair this format string with :class:`ContextualLogFormatter` rather than the
+plain :class:`logging.Formatter`, so that correlation metadata cannot inject
+control characters into plaintext log output.
+"""
 
 
 class ContextualLogFilter(logging.Filter):
@@ -52,6 +64,10 @@ class ContextualLogFilter(logging.Filter):
 
     The filter never suppresses records; it always returns ``True``.
 
+    The filter does not escape values. Correlation metadata can be supplied by
+    a task producer and may contain control characters, so pair the filter with
+    :class:`ContextualLogFormatter` for plaintext handlers.
+
     The library provides a recommended format string as the constant
     ``RECOMMENDED_LOG_FORMAT``::
 
@@ -66,12 +82,15 @@ class ContextualLogFilter(logging.Filter):
     Attach to a handler::
 
         import logging
-        from falcon_correlate import ContextualLogFilter
+        from falcon_correlate import (
+            ContextualLogFilter,
+            ContextualLogFormatter,
+        )
 
         handler = logging.StreamHandler()
         handler.addFilter(ContextualLogFilter())
         handler.setFormatter(
-            logging.Formatter(
+            ContextualLogFormatter(
                 "%(asctime)s [%(correlation_id)s] "
                 "[%(user_id)s] %(message)s"
             )
@@ -82,13 +101,14 @@ class ContextualLogFilter(logging.Filter):
         import logging
         from falcon_correlate import (
             ContextualLogFilter,
+            ContextualLogFormatter,
             RECOMMENDED_LOG_FORMAT,
         )
 
         handler = logging.StreamHandler()
         handler.addFilter(ContextualLogFilter())
         handler.setFormatter(
-            logging.Formatter(RECOMMENDED_LOG_FORMAT),
+            ContextualLogFormatter(RECOMMENDED_LOG_FORMAT),
         )
 
     Configure via ``logging.config.dictConfig``::
@@ -106,6 +126,7 @@ class ContextualLogFilter(logging.Filter):
             },
             "formatters": {
                 "standard": {
+                    "class": "falcon_correlate.ContextualLogFormatter",
                     "format": RECOMMENDED_LOG_FORMAT,
                 },
             },
@@ -158,6 +179,129 @@ class ContextualLogFilter(logging.Filter):
             uid = user_id_var.get()
             record.user_id = uid if uid is not None else MISSING_CONTEXT_PLACEHOLDER
         return True
+
+
+class ContextualLogFormatter(logging.Formatter):
+    r"""Plaintext logging formatter that escapes correlation metadata.
+
+    :class:`ContextualLogFilter` copies correlation metadata onto a
+    ``LogRecord`` without escaping it because the filter preserves the original
+    value for propagation. This formatter closes the rendering gap by escaping
+    ``correlation_id`` and ``user_id`` text on a shallow record copy.
+
+    Escaped forms are ``\r``, ``\n`` and ``\t`` for carriage return, line feed
+    and tab; ``\xNN`` for other C0 controls, DEL and C1 controls; and
+    ``\u2028``/``\u2029`` for the Unicode line and paragraph separators.
+    Backslashes are doubled; printable text, including non-ASCII identifiers,
+    is unchanged. The escape follows the format's selected rendering, so ``%r``
+    and ``%a`` cannot carry control characters through a custom ``__repr__``.
+    Numeric conversions cannot emit control characters, so ``%(user_id)d``
+    still works.
+
+    Percent (``%``) and template (``$``) styles are supported; ``%c`` is
+    rejected because it renders an arbitrary character and brace (``{``)
+    style because its format-spec language can render arbitrary text.
+
+    Notes
+    -----
+    The formatter expects records enriched by :class:`ContextualLogFilter` or by
+    the caller. Fields absent from both the record and ``defaults`` stay absent,
+    so a missing field still raises the standard ``ValueError``. A ``defaults``
+    value supplying a rendered correlation field is escaped like a record value.
+
+    A ``LogRecord`` subclass, or an exact record carrying a correlation field,
+    is formatted on a copy, so messages, timestamps, exception text, ``extra=``
+    metadata, defaults and context variables keep their raw values for other
+    handlers and downstream propagation; only rendered fields are escaped. An
+    exact record with neither field and no rendered default formats directly.
+    Escaping belongs to this handler, not to the logging pipeline as a whole;
+    a structured formatter such as JSON serializes the raw value instead.
+
+    Examples
+    --------
+    >>> import logging
+    >>> record = logging.LogRecord(
+    ...     "demo", logging.INFO, __file__, 1, "started", (), None
+    ... )
+    >>> record.correlation_id = "abc\r\n2026-01-01 - [CRITICAL] - forged"
+    >>> ContextualLogFormatter("%(correlation_id)s - %(message)s").format(record)
+    'abc\\r\\n2026-01-01 - [CRITICAL] - forged - started'
+    >>> record.correlation_id
+    'abc\r\n2026-01-01 - [CRITICAL] - forged'
+
+    """
+
+    # Mirrors logging.Formatter's public constructor; keep the explicit
+    # signature for inspection and static tooling.
+    # @codescene(disable:"Excess Number of Function Arguments")
+    # pylint: disable-next=too-many-arguments  # Mirrors logging.Formatter.
+    def __init__(  # ruff: ignore[too-many-arguments] - mirrors logging.Formatter
+        self,
+        fmt: str | None = None,
+        datefmt: str | None = None,
+        style: typ.Literal["%", "{", "$"] = "%",
+        validate: bool = True,  # ruff: ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument] - mirrors logging.Formatter
+        *,
+        defaults: cabc.Mapping[str, object] | None = None,
+    ) -> None:
+        """Create a formatter that escapes correlation metadata.
+
+        Parameters
+        ----------
+        fmt : str | None
+            Format string, using the style selected by *style*.
+        datefmt : str | None
+            Date format passed to :class:`logging.Formatter`.
+        style : Literal["%", "{", "$"]
+            Either ``"%"`` for percent style or ``"$"`` for template style;
+            ``"{"`` is accepted by the signature but rejected at construction.
+        validate : bool
+            Whether the format string is validated by the base class.
+        defaults : collections.abc.Mapping[str, object] | None
+            Default values for fields missing from the record; a rendered
+            correlation field is escaped.
+
+        Raises
+        ------
+        ValueError
+            If *style* requests brace formatting, or if the percent format
+            string uses the ``%c`` conversion for a correlation metadata field.
+
+        """  # ruff: ignore[docstring-extraneous-exception] - raised via field_conversions.
+        super().__init__(
+            fmt,
+            datefmt,
+            style,
+            validate,
+            defaults=defaults,
+        )
+        self._field_conversions = field_conversions(self._style, self._style._fmt)
+        self._log_defaults = defaults
+
+    def format(self, record: logging.LogRecord) -> str:
+        """Format *record*, escaping correlation metadata on a copy.
+
+        Parameters
+        ----------
+        record : logging.LogRecord
+            Record to format. When it carries ``correlation_id`` or
+            ``user_id``, or ``defaults`` supplies one the format renders, the
+            escaped values are applied to a shallow copy so *record* itself is
+            left unchanged.
+
+        Returns
+        -------
+        str
+            The formatted log line, with no control characters contributed by
+            the correlation fields.
+
+        """
+        escaped_record = copy_with_escaped_fields(
+            record, self._field_conversions, self._log_defaults
+        )
+        if escaped_record is None:
+            return super().format(record)
+        return super().format(escaped_record)
 
 
 def default_uuid7_generator() -> str:
