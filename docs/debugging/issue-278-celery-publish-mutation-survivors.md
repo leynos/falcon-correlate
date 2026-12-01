@@ -170,8 +170,8 @@ unchecked.
 
 | Function                             | Historical            | Rerun                                 |
 | ------------------------------------ | --------------------- | ------------------------------------- |
-| `_configure_app_send_task_context`   | 40 killed, 0 survived | 40 killed, 0 survived                 |
-| `propagate_correlation_id_to_celery` | 20 killed, 7 survived | 23 killed, 1 equivalent, 3 suppressed |
+| `_configure_app_send_task_context`   | 39 killed, 1 survived | 40 killed, 0 survived                 |
+| `propagate_correlation_id_to_celery` | 21 killed, 6 survived | 23 killed, 1 equivalent, 3 suppressed |
 | Scoped total                         | 60 killed, 7 survived | 63 killed, 1 equivalent, 3 suppressed |
 
 _Table 3: Scoped results before and after the change._
@@ -215,7 +215,7 @@ Each test passes against the unmodified implementation.
 - The exact wall-clock ordering of the historical mutation workers.
 - Whether the external mutation workflow used the same Python patch release as
   the local rerun.
-- The six historical survivors outside this publish-boundary group; they are
+- The 33 historical survivors outside this publish-boundary group; they are
   tracked by [#277][issue-277] and [#279][issue-279].
 
 ## References
