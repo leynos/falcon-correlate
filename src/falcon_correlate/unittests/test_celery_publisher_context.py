@@ -398,3 +398,31 @@ def test_publish_diagnostic_reports_task_name_when_backend_inspection_fails(
     assert any(
         "publish-inspection-failure-task" in message for message in diagnostic_messages
     ), "the backend diagnostic should identify the publishing task"
+
+
+def test_missing_send_task_attribute_leaves_publishing_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A real Celery app without send_task reports the bounded warning."""
+    celery_app = Celery(
+        "missing-send-task-app",
+        backend="cache+memory://",
+        broker="memory://",
+        set_as_current=False,
+    )
+    monkeypatch.delattr(Celery, "send_task")
+
+    with caplog.at_level(logging.WARNING, logger="falcon_correlate.celery"):
+        configured_app = configure_celery_correlation(celery_app)
+
+    assert configured_app is celery_app, "configuration should return the app"
+    records = [
+        record
+        for record in caplog.records
+        if getattr(record, "operation", None) == "configure_celery_correlation"
+    ]
+    assert len(records) == 1, "unavailable publisher context should log once"
+    assert getattr(records[0], "publisher_context_state", None) == (
+        "send_task_unavailable"
+    ), "an app without send_task should report the missing publisher member"

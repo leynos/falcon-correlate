@@ -83,6 +83,22 @@ celery: 5.6.3
 No test was skipped. The focused assertions also pass in the repository
 checkout before mutation is applied.
 
+### Head-sandbox verification
+
+After the fixes, a freshly generated `mutants/` sandbox at the branch head ran
+the two new tests with Celery installed:
+
+```text
+falcon_correlate: .../mutants/src/falcon_correlate/__init__.py
+celery: 5.6.3
+...::test_publish_diagnostic_reports_task_name_when_backend_inspection_fails PASSED
+...::test_missing_send_task_attribute_leaves_publishing_unavailable PASSED
+2 passed in 0.41s
+```
+
+The dependency-free diagnostics parameter also runs in that sandbox, so the
+boundary is covered both with a real Celery app and without importing Celery.
+
 ### Reproduction note for the current head
 
 At the branch head, `tests/bdd/test_context_isolation_fixture.py` runs nested
@@ -97,17 +113,49 @@ contamination, not a repository defect.
 
 ## Mutant dispositions
 
-The source lines refer to `src/falcon_correlate/celery.py` at `8fe6e33`.
+The source lines refer to `src/falcon_correlate/celery.py` at `8fe6e33`. The
+exact pairs below come from `mutmut show` at that revision.
 
-| Historical mutant                                 | Line | Mutation                                   | Disposition | Witness test                                                                      |
-| ------------------------------------------------- | ---- | ------------------------------------------ | ----------- | --------------------------------------------------------------------------------- |
-| `x__configure_app_send_task_context__mutmut_9`    | 185  | Remove the `None` default from `getattr`   | Killed      | `test_unavailable_publisher_context_reports_warning[send_task_attribute_missing]` |
-| `x_propagate_correlation_id_to_celery__mutmut_2`  | 115  | Replace the `typing.cast` type with `None` | Equivalent  | `typing.cast` returns its second argument; the type is not evaluated              |
-| `x_propagate_correlation_id_to_celery__mutmut_6`  | 115  | Wrap the `typing.cast` type string in `XX` | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`                         |
-| `x_propagate_correlation_id_to_celery__mutmut_7`  | 115  | Lower-case the `typing.cast` type string   | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`                         |
-| `x_propagate_correlation_id_to_celery__mutmut_8`  | 115  | Upper-case the `typing.cast` type string   | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`                         |
-| `x_propagate_correlation_id_to_celery__mutmut_20` | 130  | Forward `task_name=None`                   | Killed      | `test_publish_diagnostic_reports_task_name_when_backend_inspection_fails`         |
-| `x_propagate_correlation_id_to_celery__mutmut_22` | 130  | Drop the `task_name=sender` argument       | Killed      | `test_publish_diagnostic_reports_task_name_when_backend_inspection_fails`         |
+```diff
+# x__configure_app_send_task_context__mutmut_9, line 185
+-bound_send_task = getattr(app, "send_task", None)
++bound_send_task = getattr(app, "send_task", )
+
+# x_propagate_correlation_id_to_celery__mutmut_2, line 115
+-        "cabc.MutableMapping[str, object] | None",
++        None,
+
+# x_propagate_correlation_id_to_celery__mutmut_6, line 115
+-        "cabc.MutableMapping[str, object] | None",
++        "XXcabc.MutableMapping[str, object] | NoneXX",
+
+# x_propagate_correlation_id_to_celery__mutmut_7, line 115
+-        "cabc.MutableMapping[str, object] | None",
++        "cabc.mutablemapping[str, object] | none",
+
+# x_propagate_correlation_id_to_celery__mutmut_8, line 115
+-        "cabc.MutableMapping[str, object] | None",
++        "CABC.MUTABLEMAPPING[STR, OBJECT] | NONE",
+
+# x_propagate_correlation_id_to_celery__mutmut_20, line 130
+-            publishing_app, task_name=sender
++            publishing_app, task_name=None
+
+# x_propagate_correlation_id_to_celery__mutmut_22, line 130
+-            publishing_app, task_name=sender
+-        )
++            publishing_app, )
+```
+
+| Historical mutant                                 | Line | Mutation                                   | Disposition | Witness test                                                              |
+| ------------------------------------------------- | ---- | ------------------------------------------ | ----------- | ------------------------------------------------------------------------- |
+| `x__configure_app_send_task_context__mutmut_9`    | 185  | Remove the `None` default from `getattr`   | Killed      | `test_missing_send_task_attribute_leaves_publishing_unavailable`          |
+| `x_propagate_correlation_id_to_celery__mutmut_2`  | 115  | Replace the `typing.cast` type with `None` | Equivalent  | `typing.cast` returns its second argument; the type is not evaluated      |
+| `x_propagate_correlation_id_to_celery__mutmut_6`  | 115  | Wrap the `typing.cast` type string in `XX` | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`                 |
+| `x_propagate_correlation_id_to_celery__mutmut_7`  | 115  | Lower-case the `typing.cast` type string   | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`                 |
+| `x_propagate_correlation_id_to_celery__mutmut_8`  | 115  | Upper-case the `typing.cast` type string   | Suppressed  | Behaviourally inert; excluded by `do_not_mutate_patterns`                 |
+| `x_propagate_correlation_id_to_celery__mutmut_20` | 130  | Forward `task_name=None`                   | Killed      | `test_publish_diagnostic_reports_task_name_when_backend_inspection_fails` |
+| `x_propagate_correlation_id_to_celery__mutmut_22` | 130  | Drop the `task_name=sender` argument       | Killed      | `test_publish_diagnostic_reports_task_name_when_backend_inspection_fails` |
 
 _Table 2: Disposition of the seven scoped survivors._
 
@@ -116,9 +164,17 @@ _Table 2: Disposition of the seven scoped survivors._
 `_configure_app_send_task_context` deliberately tolerates an application with no
 `send_task` member through the `None` default on `getattr`. The previous
 diagnostics test set `send_task` to `None`, which exercises the `callable`
-guard but not the missing-attribute default. The new parameterization removes
-the member from the app double and asserts the bounded `send_task_unavailable`
-warning. Under the mutant, configuration raises `AttributeError` instead.
+guard but not the missing-attribute default. Two cases now cover the gap:
+
+- `test_missing_send_task_attribute_leaves_publishing_unavailable` removes
+  `send_task` from the real `Celery` class for the test, so a genuine Celery
+  instance reaches the missing-member path and reports the bounded
+  `send_task_unavailable` warning.
+- The dependency-free
+  `test_unavailable_publisher_context_reports_warning[send_task_attribute_missing]`
+  keeps the same boundary covered when Celery is not installed.
+
+Under the mutant, configuration raises `AttributeError` in both cases.
 
 ### Task name in the failed-inspection diagnostic
 
@@ -194,6 +250,7 @@ _Table 4: Historical and current mutant mapping._
 Each killing test was also checked individually with `mutmut apply`:
 
 - `x__configure_app_send_task_context__mutmut_9` fails
+  `test_missing_send_task_attribute_leaves_publishing_unavailable` and
   `test_unavailable_publisher_context_reports_warning[send_task_attribute_missing]`
   with the expected `AttributeError`.
 - `x_propagate_correlation_id_to_celery__mutmut_17` and `mutmut_19` fail
@@ -218,9 +275,16 @@ Each test passes against the unmodified implementation.
 - The 33 historical survivors outside this publish-boundary group; they are
   tracked by [#277][issue-277] and [#279][issue-279].
 
+## Related work
+
+The configured-publisher precedence at this boundary builds on the
+publisher-identity work in [#159][issue-159]. The pull request links that issue
+and this record.
+
 ## References
 
 - [Issue #278](https://github.com/leynos/falcon-correlate/issues/278).
+- [Issue #159: publisher identity in the earlier implementation][issue-159].
 - [Issue #277: Celery backend mutation survivors][issue-277].
 - [Issue #279: worker cleanup mutation survivors][issue-279].
 - [Mutation run 40876764226][run].
@@ -230,6 +294,7 @@ Each test passes against the unmodified implementation.
 
 [run]: https://github.com/leynos/falcon-correlate/actions/runs/40876764226
 [artefact]: https://github.com/leynos/falcon-correlate/actions/runs/40876764226/artifacts/12898890551
+[issue-159]: https://github.com/leynos/falcon-correlate/issues/159
 [issue-277]: https://github.com/leynos/falcon-correlate/issues/277
 [issue-279]: https://github.com/leynos/falcon-correlate/issues/279
 [cast]: https://docs.python.org/3/library/typing.html#typing.cast
