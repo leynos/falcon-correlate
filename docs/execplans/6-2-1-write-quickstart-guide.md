@@ -483,7 +483,7 @@ The reader is assumed to know nothing about this repository. Key facts:
 - Documentation conventions: `docs/contents.md` is the index; ADRs follow
   `docs/documentation-style-guide.md` (sections Status, Date, Context,
   Decision, Architectural Rationale, and Known Risks and Limitations) and the
-  `adr-NNN-short-description.md` naming.
+  `docs/adrs/adr-nnnn-title-slug.md` naming.
   `docs/adrs/adr-0001-three-tier-linting.md` records the accepted linting
   architecture, and `ADR-002` records tested documentation examples.
 
@@ -854,3 +854,7 @@ design, roadmap, contents, and README documentation.
 fixes. Added progress, observations, decisions, and outcomes for the
 `origin/main` rebase, the Markdown hook failure, and the hosted `ty 0.0.53`
 `ContextVar.reset` diagnostic.
+
+2026-12-01: Corrected the historical ADR naming convention to
+`docs/adrs/adr-nnnn-title-slug.md`, matching the four-digit path cited in the
+same documentation-conventions bullet.
