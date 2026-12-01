@@ -208,10 +208,10 @@ mutants killed.
 
 ### Equivalent `typing.cast` mutations
 
-`typing.cast` evaluates both arguments, ignores the first, and returns the
-second unchanged. The first argument here is a side-effect-free type string, so
-replacing it with `None` or mutating the string cannot change behaviour and no
-test can observe those mutants.
+Python evaluates both arguments before calling `typing.cast`, which ignores the
+first and returns the second unchanged. The first argument here is a
+side-effect-free type string, so replacing it with `None` or mutating the
+string cannot change behaviour and no test can observe those mutants.
 
 Three of the four string mutations are removed by a precise
 `do_not_mutate_patterns` entry. An inline `# pragma: no mutate` is ineffective
