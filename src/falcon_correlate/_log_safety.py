@@ -174,22 +174,25 @@ def escape_log_field(value: object, conversion: str) -> object:
     return str.translate(str(value), _TRANSLATION_TABLE)
 
 
+def _needs_copy(record: logging.LogRecord) -> bool:
+    """Return whether base-formatter writes must stay off *record*."""
+    # A subclass may expose the target through a slot, descriptor or custom
+    # lookup, so never format a subclass in place. An exact ``LogRecord`` is
+    # copied only when it carries a target field in its dictionary.
+    if type(record) is not logging.LogRecord:
+        return True
+    return any(name in record.__dict__ for name in LOG_FIELD_NAMES)
+
+
 def _fields_to_escape(
     record: logging.LogRecord,
     conversions: dict[str, str],
     defaults: cabc.Mapping[str, object],
-) -> tuple[list[str], list[str], list[str]]:
-    """Return present attributes, rendered record fields and rendered defaults."""
-    # The copy decision uses instance-dictionary or class-level presence, so a
-    # slotted or class-level target keeps base-formatter writes off the
-    # original without evaluating a property getter. Rendering follows
-    # ``logging.Formatter`` and resolves from ``record.__dict__``: a slotted or
-    # class-level attribute does not displace a default.
-    present_attrs = [
-        name
-        for name in LOG_FIELD_NAMES
-        if name in record.__dict__ or hasattr(type(record), name)
-    ]
+) -> tuple[list[str], list[str]]:
+    """Return rendered record fields and rendered default field names."""
+    # Rendering follows ``logging.Formatter`` and resolves from
+    # ``record.__dict__``: a slotted or class-level attribute does not displace
+    # a default, and no attribute lookup invokes custom behaviour.
     record_fields = record.__dict__
     rendered_present = [
         name
@@ -201,7 +204,7 @@ def _fields_to_escape(
         for name in LOG_FIELD_NAMES
         if name not in record_fields and name in conversions and name in defaults
     ]
-    return present_attrs, rendered_present, rendered_defaults
+    return rendered_present, rendered_defaults
 
 
 def copy_with_escaped_fields(
@@ -210,18 +213,19 @@ def copy_with_escaped_fields(
     defaults: cabc.Mapping[str, object] | None,
 ) -> logging.LogRecord | None:
     """Return a copy of *record* with escaped correlation fields, if any."""
-    # A record carrying either target field is always formatted on a copy, so
-    # the base formatter's ``message``, ``asctime`` and ``exc_text`` writes do
-    # not reach the original. Only fields the format renders are escaped; an
-    # unused field or default is left alone, so an object whose ``__str__``
-    # raises cannot break a record the stock formatter would emit. A rendered
-    # field absent from the record may come from ``defaults``; escaping it on
-    # the copy preserves record precedence and leaves the mapping unchanged.
+    # A subclass, or an exact record carrying either target field, is formatted
+    # on a copy, so the base formatter's ``message``, ``asctime`` and
+    # ``exc_text`` writes do not reach the original. Only fields the format
+    # renders are escaped; an unused field or default is left alone, so an
+    # object whose ``__str__`` raises cannot break a record the stock formatter
+    # would emit. A rendered field absent from the record may come from
+    # ``defaults``; escaping it on the copy preserves record precedence and
+    # leaves the mapping unchanged.
     default_values = defaults or {}
-    present_attrs, rendered_present, rendered_defaults = _fields_to_escape(
+    rendered_present, rendered_defaults = _fields_to_escape(
         record, conversions, default_values
     )
-    if not present_attrs and not rendered_defaults:
+    if not _needs_copy(record) and not rendered_defaults:
         return None
 
     escaped_record = copy.copy(record)

@@ -44,6 +44,38 @@ class _PropertyRecord(logging.LogRecord):
         raise RuntimeError
 
 
+class _RaisingDescriptor:
+    """Descriptor whose access raises ``RuntimeError``."""
+
+    def __get__(self, instance: object, owner: type | None = None) -> str:
+        """Fail rather than return a value."""
+        raise RuntimeError
+
+
+class _MissingDescriptor:
+    """Descriptor whose access raises ``AttributeError``."""
+
+    def __get__(self, instance: object, owner: type | None = None) -> str:
+        """Pretend the attribute is absent."""
+        raise AttributeError
+
+
+class _DescriptorBase(logging.LogRecord):
+    """Record base exposing a raising correlation ID descriptor."""
+
+    correlation_id = _RaisingDescriptor()
+
+
+class _InheritedDescriptorRecord(_DescriptorBase):
+    """Record that inherits the raising descriptor."""
+
+
+class _MissingDescriptorRecord(logging.LogRecord):
+    """Record exposing a descriptor that raises ``AttributeError``."""
+
+    correlation_id = _MissingDescriptor()
+
+
 def _assert_single_safe_line(output: str) -> None:
     """Assert *output* holds one line with no raw control characters."""
     lines = output.splitlines()
@@ -248,6 +280,44 @@ def test_unused_property_is_not_evaluated() -> None:
     assert output == "handled request", f"expected the message, got {output!r}"
     assert "message" not in record.__dict__, (
         f"expected message to stay off the original, got {record.__dict__!r}"
+    )
+
+
+@pytest.mark.parametrize(
+    "record_class", [_InheritedDescriptorRecord, _MissingDescriptorRecord]
+)
+@pytest.mark.parametrize(
+    ("fmt", "style"),
+    [
+        pytest.param("%(asctime)s|%(message)s", "%", id="percent"),
+        pytest.param("$asctime|$message", "$", id="template"),
+    ],
+)
+def test_unused_descriptor_is_not_invoked(
+    record_class: type[logging.LogRecord],
+    fmt: str,
+    style: typ.Literal["%", "$"],
+) -> None:
+    """Class-level descriptor detection must not call ``__get__``."""
+    record = record_class(
+        "test.descriptor", logging.INFO, __file__, 1, "handled request", (), None
+    )
+    try:
+        raise_value_error()
+    except ValueError:
+        record.exc_info = sys.exc_info()
+
+    output = ContextualLogFormatter(fmt, style=style).format(record)
+
+    assert "handled request" in output, f"expected the message, got {output!r}"
+    assert "message" not in record.__dict__, (
+        f"expected message to stay off the original, got {record.__dict__!r}"
+    )
+    assert "asctime" not in record.__dict__, (
+        f"expected asctime to stay off the original, got {record.__dict__!r}"
+    )
+    assert record.exc_text is None, (
+        f"expected exc_text to stay unset, got {record.exc_text!r}"
     )
 
 

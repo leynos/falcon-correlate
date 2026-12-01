@@ -209,11 +209,11 @@ class ContextualLogFormatter(logging.Formatter):
     so a missing field still raises the standard ``ValueError``. A ``defaults``
     value supplying a rendered correlation field is escaped like a record value.
 
-    When the record carries a correlation field, it is formatted on a copy, so
-    messages, timestamps, exception text, ``extra=`` metadata, defaults and
-    context variables keep their raw values for other handlers and downstream
-    propagation; only rendered fields are escaped. A record that carries
-    neither field and receives none from ``defaults`` is formatted directly.
+    A ``LogRecord`` subclass, or an exact record carrying a correlation field,
+    is formatted on a copy, so messages, timestamps, exception text, ``extra=``
+    metadata, defaults and context variables keep their raw values for other
+    handlers and downstream propagation; only rendered fields are escaped. An
+    exact record with neither field and no rendered default formats directly.
     Escaping belongs to this handler, not to the logging pipeline as a whole;
     a structured formatter such as JSON serializes the raw value instead.
 

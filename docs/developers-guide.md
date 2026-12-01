@@ -424,14 +424,14 @@ metadata, so its suite must keep the following expectations explicit:
   the text that was checked must be the text that is emitted, an unused field
   or default must not be rendered, and a record value must take precedence over
   a default.
-- **Non-mutation:** when the record carries a correlation field, the original
-  record still holds the raw values, keeps its identity, and produces the same
-  output on a second pass. The suite also checks that `message`, `asctime`, and
-  `exc_text` are not written back to the original, since
-  `logging.Formatter.format` sets them in place. This holds even when the
-  format does not render the field. When the record carries neither field, it
-  is formatted directly and the base formatter may set those attributes,
-  exactly as it would without this class.
+- **Non-mutation:** when the record is a `LogRecord` subclass or carries a
+  correlation field, the original record still holds the raw values, keeps its
+  identity, and produces the same output on a second pass. The suite also
+  checks that `message`, `asctime`, and `exc_text` are not written back to the
+  original, since `logging.Formatter.format` sets them in place. This holds
+  even when the format does not render the field. When the record carries
+  neither field, it is formatted directly and the base formatter may set those
+  attributes, exactly as it would without this class.
 - **Multiple handlers:** one plain handler and one safe handler attached to the
   same logger render the same record differently without the plain handler
   seeing escaped text. This proves the formatter copies rather than mutates.

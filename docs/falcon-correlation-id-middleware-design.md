@@ -1473,9 +1473,11 @@ precedence. A default for a field the format does not render is left alone.
 Field selection follows `logging.Formatter`: only `record.__dict__` entries
 displace a default, so a slotted or class-level attribute does not. Escaped
 values are written to the copy's `__dict__`, so a slot or descriptor cannot
-divert them. The copy decision uses attribute presence, so a target attribute
-that logging does not render still keeps base-formatter writes off the original
-record.
+divert them. The copy decision copies every `LogRecord` subclass and every exact
+`LogRecord` that carries either field or receives a rendered one from
+`defaults`. That avoids invoking custom attribute lookup and keeps
+base-formatter writes off the original record, even when the format omits the
+field.
 
 Alternatives considered:
 

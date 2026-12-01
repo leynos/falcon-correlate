@@ -688,12 +688,12 @@ Celery message properties) still receives the exact correlation ID. Escaping
 does not make every value valid on every transport: HTTPX, for example, can
 reject a correlation ID containing CR or LF when it sends an HTTP/1.1 request.
 
-A record that carries neither correlation field is formatted directly,
-preserving the standard `logging.Formatter` behaviour, including the
+An exact `LogRecord` that carries neither correlation field is formatted
+directly, preserving the standard `logging.Formatter` behaviour, including the
 `ValueError` raised when a format string references a missing field. A record
-that carries a field the format does not render is still formatted on a copy,
-so the base formatter cannot add `message`, `asctime` or `exc_text` to the
-original.
+that carries a field the format does not render, and every `LogRecord`
+subclass, is still formatted on a copy, so the base formatter cannot add
+`message`, `asctime` or `exc_text` to the original.
 
 ## Structlog integration
 
