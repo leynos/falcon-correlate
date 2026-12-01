@@ -196,11 +196,8 @@ def test_publish_preserves_task_id_and_logs_sender_when_inspection_fails(
         """Provide the task whose publish inspection fails."""
 
     celery_app.finalize()
-    monkeypatch.setattr(
-        celery_app.backend,
-        "as_uri",
-        mock.Mock(side_effect=RuntimeError("publish inspection failed")),
-    )
+    failing_as_uri = mock.Mock(side_effect=RuntimeError("publish inspection failed"))
+    monkeypatch.setattr(celery_app.backend, "as_uri", failing_as_uri)
     configure_celery_correlation(celery_app)
     published_task_ids: list[str] = []
 
@@ -217,6 +214,7 @@ def test_publish_preserves_task_id_and_logs_sender_when_inspection_fails(
         isolated_context(_logic)
 
     assert publish.call_count == 1, "the task should be published once"
+    failing_as_uri.assert_called_once_with()
     assert publish.call_args.kwargs["correlation_id"] == published_task_ids[0], (
         "an inconclusive backend inspection must preserve the task ID"
     )

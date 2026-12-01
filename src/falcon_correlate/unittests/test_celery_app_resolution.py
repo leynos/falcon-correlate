@@ -119,16 +119,14 @@ def test_current_result_backend_failure_is_unknown(
         broker="memory://",
         set_as_current=False,
     )
-    monkeypatch.setattr(
-        failing_app.backend,
-        "as_uri",
-        mock.Mock(side_effect=RuntimeError("inspection failed")),
-    )
+    failing_as_uri = mock.Mock(side_effect=RuntimeError("inspection failed"))
+    monkeypatch.setattr(failing_app.backend, "as_uri", failing_as_uri)
     monkeypatch.setattr(celery_module, "current_app", failing_app)
 
     assert _current_result_backend_uses_rpc() is None, (
         "an active-app inspection failure should stay inconclusive"
     )
+    failing_as_uri.assert_called_once_with()
 
 
 def test_publish_retries_failed_backend_inspection_without_losing_task_id(
@@ -223,8 +221,8 @@ class _FallbackCase(typ.NamedTuple):
 def _install_fallback_current_app(
     monkeypatch: pytest.MonkeyPatch,
     case: _FallbackCase,
-) -> None:
-    """Point Celery's current app at a test app, optionally failing inspection."""
+) -> mock.Mock | None:
+    """Point Celery's current app at a test app, returning its failure mock."""
     celery_module = importlib.import_module("celery")
     current_app = Celery(
         case.app_name,
@@ -232,13 +230,12 @@ def _install_fallback_current_app(
         broker="memory://",
         set_as_current=False,
     )
+    failing_as_uri: mock.Mock | None = None
     if case.is_inspection_failing:
-        monkeypatch.setattr(
-            current_app.backend,
-            "as_uri",
-            mock.Mock(side_effect=RuntimeError("inspection failed")),
-        )
+        failing_as_uri = mock.Mock(side_effect=RuntimeError("inspection failed"))
+        monkeypatch.setattr(current_app.backend, "as_uri", failing_as_uri)
     monkeypatch.setattr(celery_module, "current_app", current_app)
+    return failing_as_uri
 
 
 @pytest.mark.parametrize(
@@ -268,7 +265,7 @@ def test_fallback_publish_preserves_properties(
     case: _FallbackCase,
 ) -> None:
     """The real fallback keeps the task ID after RPC or failed inspection."""
-    _install_fallback_current_app(monkeypatch, case)
+    failing_as_uri = _install_fallback_current_app(monkeypatch, case)
     properties: dict[str, object] = {
         "correlation_id": "celery-task-id",
         "reply_to": "results-queue",
@@ -288,3 +285,5 @@ def test_fallback_publish_preserves_properties(
         "correlation_id": "celery-task-id",
         "reply_to": "results-queue",
     }, "an RPC or inconclusive fallback must leave every publish property unchanged"
+    if failing_as_uri is not None:
+        failing_as_uri.assert_called_once_with()

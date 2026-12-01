@@ -117,11 +117,12 @@ modules pass in one session, and the sandbox clean test no longer fails.
 
 ### Assertion strengthened for traceback retention
 
-`logging` stores the literal value passed as `exc_info` on the record in this
-Python version. A mutation that changed `exc_info=True` to `exc_info=False`
-therefore produced a record whose `exc_info` attribute was `False`, which
-`is not None` accepted. The assertion now requires the captured traceback tuple
-itself, so both the `None` and `False` mutations are killed.
+`Logger._log` converts `exc_info=True` into the exception tuple before the
+record is created, but leaves `exc_info=False` unchanged as `False`. A mutation
+that changed `exc_info=True` to `exc_info=False` therefore produced a record
+whose `exc_info` attribute was `False`, which `is not None` accepted. The
+assertion now requires the captured traceback tuple itself, so both the `None`
+and `False` mutations are killed.
 
 ### Active-app tests parametrized for code health
 
