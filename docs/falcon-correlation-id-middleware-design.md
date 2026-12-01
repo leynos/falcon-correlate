@@ -1654,6 +1654,23 @@ duplicate or replacement assets. The decision and required manual settings are
 recorded in
 [ADR-005: attested, reconciled release pipeline](adrs/adr-0005-attested-reconciled-release-pipeline.md).
 
+The release CLI keeps its external command boundary in
+`scripts/release_commands.py`, and `scripts/release_assets_cli.py` delegates to
+it. `run_command(arguments, *, timeout=None)` executes a fixed argument vector
+without a shell, captures both streams and accepts an optional keyword-only
+timeout; most workflow commands leave it unset, while the distribution download
+supplies `PYPI_DOWNLOAD_DEADLINE_SECONDS`. That 330-second deadline bounds the
+whole download subprocess, including curl's own `--max-time` and
+`--retry-max-time` limits, and is distinct from the per-command timeout other
+callers may choose. Index-supplied URLs are passed to curl with `--globoff`, so
+each denotes one literal HTTPS location. `require_success(result, command)`
+turns a non-zero exit into a `ReleaseAssetError` carrying the captured
+diagnostic. `download_pypi_file` translates `subprocess.TimeoutExpired` into a
+`ReleaseAssetError` naming the deadline and URL, then verifies the advertised
+SHA-256 digest before the reconciliation uploads any file. Operational detail,
+including re-run behaviour, is recorded in the
+[developers' guide](developers-guide.md#bounded-distribution-downloads).
+
 ### 5.5. Closing remarks
 
 By implementing a robust correlation ID mechanism as outlined, developers can

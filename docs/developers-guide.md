@@ -763,6 +763,15 @@ assertions remain local to their contract test modules.
 `scripts/release_assets.py` owns distribution entry validation and final GitHub
 digest and bundle checks for the release CLI.
 
+The secure-download contracts use
+`tests/workflow_contracts/https_index_server.py`. `LocalHttpsServer` serves TLS
+on the loopback interface with a one-day self-signed certificate for
+`127.0.0.1`, records each request path and returns a scripted status and body,
+so real curl can prove that a literal index URL produces one unexpanded
+request. The `https_index_server` fixture starts the server, and
+`curl_environment` isolates curl from user configuration and trusts the test
+certificate. Both tests skip when `curl` or `openssl` is unavailable.
+
 ### Errors the readers raise
 
 `tests/workflow_contracts/errors.py` holds the hierarchy, and it holds it in
@@ -981,6 +990,41 @@ environment variables:
 - `release_assets_cli.py ensure-draft`: `DIST_DIR`, `RELEASE_TAG`.
 - `release_assets_cli.py publish-release`: `DIST_DIR`, `RELEASE_TAG`,
   `SIMPLE_INDEX_URL`, `BUNDLE_DIR`, `STAGING_DIR`, `PRERELEASE`.
+
+### Bounded distribution downloads
+
+The release helper downloads each missing GitHub asset from the URL that
+`SIMPLE_INDEX_URL` advertises for that file. Each `files[].url` is treated as
+one literal HTTPS location: curl runs with `--globoff`, so bracket ranges such
+as `[1-3]` and brace lists such as `{a,b}` in index metadata do not expand into
+additional transfers.
+
+Three limits bound the download:
+
+- `--max-time 300` bounds each transfer attempt.
+- `--retry-max-time 300` bounds the window in which curl may schedule retries.
+- A 330-second Python deadline bounds the whole download subprocess, including
+  every transfer and retry, and sits above both curl limits.
+
+`scripts/release_commands.py` owns the process boundary.
+`run_command(arguments, *, timeout=None)` runs a fixed argument vector without
+a shell, captures both streams and accepts a keyword-only timeout.
+`require_success(result, command)` raises `ReleaseAssetError` from the captured
+diagnostic when a command exits non-zero.
+`download_pypi_file(file, destination)` applies
+`PYPI_DOWNLOAD_DEADLINE_SECONDS`, translates `subprocess.TimeoutExpired` into a
+`ReleaseAssetError` naming the deadline and URL, and verifies the advertised
+SHA-256 digest. `scripts/release_assets_cli.py` imports these helpers and
+defines no subprocess wrapper of its own. The split keeps that orchestrator
+under the 400-line module ceiling and leaves one place responsible for bounded
+external commands.
+
+If the deadline expires, curl exits unsuccessfully, or a downloaded file's
+digest differs from the Simple index, `publish-release` fails with a
+`release-assets` workflow annotation. The release is neither uploaded nor
+published. A terminated download can leave a partial file in the staging
+directory until the next staging pass clears it; re-running the workflow is
+safe.
 
 ### Re-run and recovery behaviour
 
