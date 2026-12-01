@@ -112,6 +112,7 @@ def propagate_correlation_id_to_celery(
 
     """
     properties = typ.cast(
+        # Static-only type; mutmut excludes this line via pyproject.toml.
         "cabc.MutableMapping[str, object] | None",
         kwargs.get("properties"),
     )

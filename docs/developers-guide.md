@@ -461,6 +461,19 @@ file is missing. Pull-request CI also runs `make test-mutmut-sandbox` on Python
 3.13; this checks the real sandbox baseline and a focused set of mutants before
 the scheduled workflow runs the broader mutation suite.
 
+Every surviving mutant needs a disposition: kill it with an observable
+assertion, suppress it narrowly when the mutation cannot change behaviour, or
+record it as a justified equivalent in the investigation record. Prefer a test
+at the observable boundary over a suppression. Mutmut 3.6 reads inline
+`# pragma: no mutate` comments only from whole statement lines, block headers,
+and standalone comment lines; a pragma on a continuation line is silently
+ignored. For a static-only expression on a continuation line, such as the first
+argument to `typing.cast`, add an anchored `do_not_mutate_patterns` entry that
+matches the exact source line, then verify in a rerun that the mutant is no
+longer generated. The publish-boundary dispositions are recorded in the
+[Celery publish mutation survivors](debugging/issue-278-celery-publish-mutation-survivors.md)
+investigation.
+
 ## Tested documentation examples
 
 Runnable documentation examples live under `examples/`. They are source files,
