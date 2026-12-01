@@ -62,6 +62,16 @@ def test_character_conversion_with_length_modifier_is_rejected(
         ContextualLogFormatter(f"%(user_id){modifier}c|%(message)s")
 
 
+@pytest.mark.parametrize(
+    "spec",
+    [".c", ".0c", ".*c", ".hc", ".lc", ".Lc", ".0hc", ".*Lc"],
+)
+def test_character_conversion_with_precision_is_rejected(spec: str) -> None:
+    """An empty or explicit precision does not hide a ``%c`` conversion."""
+    with pytest.raises(ValueError, match=r"%c conversion"):
+        ContextualLogFormatter(f"%(user_id){spec}|%(message)s")
+
+
 def test_brace_style_is_rejected_including_character_specs() -> None:
     """Brace format specifications can render arbitrary text, so they fail."""
     with pytest.raises(ValueError, match="brace-style"):

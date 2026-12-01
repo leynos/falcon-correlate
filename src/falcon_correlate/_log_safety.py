@@ -40,10 +40,11 @@ _TRANSLATION_TABLE = str.maketrans(_LOG_FIELD_ESCAPES)
 # an arbitrary character and is rejected. ``%%`` is a literal percent sign, so
 # it must be consumed before a placeholder is looked for inside it, and the
 # legacy ``h``/``l``/``L`` length modifiers are ignored by Python but still
-# select the conversion that follows them.
+# select the conversion that follows them. Python also accepts an empty
+# precision (``%.c``), so the digits after the dot are optional.
 _PERCENT_TOKEN_RE = re.compile(
     r"%%|%\((?P<field>correlation_id|user_id)\)"
-    r"[#0+ -]*(?:\*|\d+)?(?:\.(?:\*|\d+))?"
+    r"[#0+ -]*(?:\*|\d+)?(?:\.(?:\*|\d*))?"
     r"(?P<conversion>[hlL]?[diouxXeEfFgGcrsa])"
 )
 
