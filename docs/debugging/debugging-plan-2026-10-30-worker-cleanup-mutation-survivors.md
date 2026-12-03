@@ -196,15 +196,38 @@ added for this gap.
 ### Sandbox Celery-skip hypothesis
 
 A plausible alternative was that the mutants survived because Celery-guarded
-tests were skipped inside mutmut's sandbox. This is falsified:
+tests were skipped inside mutmut's sandbox. It does not explain the survivors,
+and the final-state run rules out skipped tests for the disposition.
+
+The original baseline evidence is indirect:
 
 - the scheduled artefact's `tests_by_mangled_function_name` entry maps
   Celery-guarded tests, including
   `tests/bdd/test_celery_worker_signal_steps.py` and
   `test_configure_celery_correlation_isolates_nested_task_context`, to the
   cleanup function;
-- the local isolated baseline run reproduced the same three survivors, so
-  sandbox skip behaviour is not the differentiator.
+- the local isolated baseline run reproduced the same three survivor counts.
+
+Test selection and matching survivor counts do not by themselves show that the
+baseline tests executed rather than skipped.
+
+The final-state run supplies execution evidence:
+
+- mutmut selected 31 tests for `x_clear_correlation_id_in_worker`, including
+  `test_clear_handler_is_noop_for_stores_without_reset_tokens[unrelated-key-only]`
+  and Celery-guarded signal and BDD tests, as recorded in
+  `tests_by_mangled_function_name` in `mutants/mutmut-stats.json`;
+- replaying that selection from the `mutants/` sandbox with the project
+  interpreter and Celery 5.6.3 installed gave `31 passed` in 1.13 seconds, and
+  `-rs` reported no skipped tests;
+- applying the `mutmut_6` or `mutmut_8` `.get` mutation to line 108 made the
+  unrelated-key-only test fail with
+  `TypeError: 'NoneType' object is not iterable`, while the unmutated test
+  passes.
+
+The killer test imports no Celery, so the disposition does not depend on Celery
+execution; the replay confirms that the sandbox's Celery-guarded selection was
+not skipped.
 
 ## Changes made
 
