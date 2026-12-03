@@ -1,6 +1,6 @@
 # Debugging plan: worker cleanup mutation survivors
 
-**Generated**: 2026-10-30 **Updated**: 2026-11-11 **Issue ID**: #279
+**Generated**: 2026-10-30 **Updated**: 2026-12-03 **Issue ID**: #279
 **Severity**: Low **Status**: Resolved
 
 ## Problem statement
@@ -59,8 +59,30 @@ required in `test_celery_worker_signal.py`.
 
 A third scoped run at `6431ef7`, after the cleanup and lifecycle assertion
 messages were assigned to variables ahead of their assertions, repeated the
-result: 18 mutants, 17 killed, 1 survived (mutmut_16). `6431ef7` is the final
-code commit; later commits change documentation only.
+result: 18 mutants, 17 killed, 1 survived (mutmut_16).
+
+### Second rebase onto current main
+
+While the PR awaited merge, `main` advanced from `1a65a08` to `c7648b4`,
+including the escaped-metadata work from #275 and the backend and
+publish-boundary mutation investigations from #277 and #278. The branch was
+replayed onto `c7648b4` with Git's built-in `zdiff3` merge; Weave was bypassed
+for this unattended multi-commit replay.
+
+The conflicts were additive and kept both purposes:
+
+- `docs/contents.md` keeps main's backend and publish debugging-record entries
+  and this branch's cleanup entry.
+- `docs/developers-guide.md` keeps main's expanded mutation-triage guidance and
+  adds this branch's warning that a line-level `# pragma: no mutate` removes
+  every mutant on that line from evaluation.
+- `tests/bdd/test_celery_worker_signal_steps.py` keeps main's contextual-logging
+  helpers and this branch's per-scenario signal connection.
+
+After the replay, the final code commit is `ae55ca7` (the rebased form of
+`6431ef7`). A fresh scoped run there repeated 18 mutants, 17 killed, 1 survived
+(mutmut_16). The earlier SHAs in this record identify the pre-rebase history
+and remain historical evidence, not branch heads.
 
 ### Scheduled artefact cross-check
 
@@ -246,8 +268,9 @@ UID makes the call idempotent.
 ### Production code
 
 This branch makes no production change of its own. The rebased production code
-comes from #264, including its users' guide and design-document updates. The
-cleanup handler's observable contract is unchanged by this branch.
+comes from `main`, including #264's paired-placeholder contract and its users'
+guide and design-document updates. The cleanup handler's observable contract is
+unchanged by this branch.
 
 ## Verification
 
@@ -269,9 +292,10 @@ Worktree: /home/leynos/.cache/fc-279/rebased (detached HEAD at 7082d20)
 Result:   18 mutants evaluated, 17 killed, 1 survived (mutmut_16)
 ```
 
-The run at `6431ef7` (the final code commit) produced the same 18/17/1 result.
-The extra two mutants target the new `None` placeholder branch and are both
-killed. Current dispositions:
+The runs at `6431ef7` and, after the second rebase, at `ae55ca7` produced the
+same 18/17/1 result. `ae55ca7` is the final code commit; later commits change
+documentation only. The extra two mutants target the new `None` placeholder
+branch and are both killed. Current dispositions:
 
 | Mutant    | Final status | Disposition                                                          |
 | --------- | ------------ | -------------------------------------------------------------------- |
