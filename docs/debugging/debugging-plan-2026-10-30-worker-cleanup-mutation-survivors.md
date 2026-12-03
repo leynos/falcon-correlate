@@ -94,8 +94,10 @@ The GitHub Actions mutation artefact for run `40876764226` (artefact
 | Whole repository                 | 210    | 40       | 587         |
 | `clear_correlation_id_in_worker` | 13     | 3        | 0           |
 
-The local isolated run reproduced the per-function numbers exactly, so the
-survivors were not an artefact of a different revision or sandbox state.
+The local isolated run reproduced the per-function numbers exactly. That shows
+the survivors were reproducible at the recorded revision, but matching counts
+do not establish that either run executed the same tests without skips or that
+no other sandbox difference existed.
 
 ## Exact mutant diffs
 
@@ -196,8 +198,9 @@ added for this gap.
 ### Sandbox Celery-skip hypothesis
 
 A plausible alternative was that the mutants survived because Celery-guarded
-tests were skipped inside mutmut's sandbox. It does not explain the survivors,
-and the final-state run rules out skipped tests for the disposition.
+tests were skipped inside mutmut's sandbox. The final-state replay shows the
+selected Celery tests executed there, but it cannot establish whether the
+original baseline ran them without skips.
 
 The original baseline evidence is indirect:
 
@@ -225,9 +228,9 @@ The final-state run supplies execution evidence:
   `TypeError: 'NoneType' object is not iterable`, while the unmutated test
   passes.
 
-The killer test imports no Celery, so the disposition does not depend on Celery
-execution; the replay confirms that the sandbox's Celery-guarded selection was
-not skipped.
+The killer test imports no Celery, so the final disposition does not depend on
+Celery execution. The replay confirms that the final-state sandbox selection
+was not skipped; it does not establish whether the baseline selection was.
 
 ## Changes made
 
