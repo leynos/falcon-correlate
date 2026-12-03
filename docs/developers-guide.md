@@ -204,6 +204,14 @@ token. Its `_process_request` and `_process_response` async wrappers invoke
 cleanup. This module is owned by the unit-test package and must not be imported
 by production code.
 
+`celery_worker_helpers.py` lives under `falcon_correlate.unittests` as the
+shared Celery task double for worker signal tests. Its `build_task` returns a
+namespace with a `request` attribute; passing `correlation_id` sets that
+attribute, while omitting it models a task request whose message carried no
+correlation ID. The worker signal and cleanup tests share it so their request
+shapes stay aligned. This module is owned by the unit-test package and must not
+be imported by production code.
+
 `test_httpx_transport_helpers.py` provides recording synchronous and
 asynchronous HTTPX transports plus assertions for captured request headers and
 successful responses. The HTTPX transport tests use these helpers to verify
@@ -249,6 +257,12 @@ pops exactly one entry and resets `correlation_id_var` only for a real reset
 token, so nested cleanup preserves the enclosing task's correlation ID until
 the enclosing cleanup runs. Preserve this one-entry-per-setup pairing when
 changing the worker receivers.
+
+Tests that dispatch worker signals must connect the receivers for each scenario
+rather than once per session. Other tests disconnect the process-global
+receivers by dispatch UID, so a session-scoped connection does not survive
+arbitrary test ordering. Reconnecting per scenario is cheap because the stable
+dispatch UID makes it idempotent.
 
 Celery deduplicates receivers by `dispatch_uid`, and its internal
 `threading.Lock` protects receiver mutation. Stable UIDs therefore leave
@@ -470,9 +484,15 @@ and standalone comment lines; a pragma on a continuation line is silently
 ignored. For a static-only expression on a continuation line, such as the first
 argument to `typing.cast`, add an anchored `do_not_mutate_patterns` entry that
 matches the exact source line, then verify in a rerun that the mutant is no
-longer generated. The publish-boundary dispositions are recorded in the
+longer generated. Before adding a pragma, check whether the mutated line has
+other killable mutations: `# pragma: no mutate` is line-level, so it removes
+those mutants from evaluation too. When it does, record the equivalence
+argument in a debugging record instead of suppressing it. The publish-boundary
+dispositions are recorded in the
 [Celery publish mutation survivors](debugging/issue-278-celery-publish-mutation-survivors.md)
-investigation.
+investigation, and the cleanup dispositions in the
+[Worker cleanup mutation survivors](debugging/debugging-plan-2026-10-30-worker-cleanup-mutation-survivors.md)
+record.
 
 ## Tested documentation examples
 
@@ -1169,6 +1189,14 @@ execution `blocked execution`, and pytest collection `collection`. Collection
 also fails when pytest exits non-zero or collects no items; its assertion
 includes the exit code, stdout and stderr. The enclosing serial test retains a
 270-second timeout.
+
+The blocked-Celery harness validates that discovered Celery test modules skip
+when the Celery import is blocked. Modules listed in
+`_CELERY_INDEPENDENT_TEST_MODULES` are excluded from that discovery: they
+deliberately remain runnable without Celery and are not part of the
+skip-validation run. Add a module there only when it imports no
+Celery-dependent code. `test_celery_worker_cleanup.py` is listed because it
+calls the cleanup helper directly without importing Celery.
 
 The rationale and evidence are in the
 [issue #34 investigation record][issue-34-investigation].
