@@ -204,6 +204,14 @@ token. Its `_process_request` and `_process_response` async wrappers invoke
 cleanup. This module is owned by the unit-test package and must not be imported
 by production code.
 
+`celery_worker_helpers.py` lives under `falcon_correlate.unittests` as the
+shared Celery task double for worker signal tests. Its `build_task` returns a
+namespace with a `request` attribute; passing `correlation_id` sets that
+attribute, while omitting it models a task request whose message carried no
+correlation ID. The worker signal, token-stack, and cleanup tests share it so
+their request shapes stay aligned. This module is owned by the unit-test
+package and must not be imported by production code.
+
 `test_httpx_transport_helpers.py` provides recording synchronous and
 asynchronous HTTPX transports plus assertions for captured request headers and
 successful responses. The HTTPX transport tests use these helpers to verify
@@ -1181,6 +1189,13 @@ execution `blocked execution`, and pytest collection `collection`. Collection
 also fails when pytest exits non-zero or collects no items; its assertion
 includes the exit code, stdout and stderr. The enclosing serial test retains a
 270-second timeout.
+
+The blocked-Celery harness expects most discovered test modules to skip when
+the Celery import is blocked. Modules listed in
+`_CELERY_INDEPENDENT_TEST_MODULES` are expected to keep running instead, so add
+a module there only when it imports no Celery-dependent code.
+`test_celery_worker_cleanup.py` is listed because it calls the cleanup helper
+directly without importing Celery.
 
 The rationale and evidence are in the
 [issue #34 investigation record][issue-34-investigation].
