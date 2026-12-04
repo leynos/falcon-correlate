@@ -464,9 +464,12 @@ worker dispatch; do not duplicate the matrix in BDD.
 test paths copied into mutmut's `mutants/` sandbox. Every repository package or
 other source-tree resource used by those tests must also be present there,
 either through `source_paths`, the selected test tree, or `also_copy`. The
-quickstart BDD tests import runnable modules from `examples/`, and the public
-Celery export test reads `docs/users-guide.md`; both directories are copied
-unmutated with `also_copy = ["examples/", "docs/"]`.
+quickstart BDD tests import runnable modules from `examples/`, the public
+Celery export test reads `docs/users-guide.md`, and the published-example
+scenarios read `README.md` and the guides. These are copied unmutated with
+`also_copy = ["examples/", "docs/", "README.md"]`. A contract test checks that
+every document in `tests/documentation_examples.py`'s `DOCUMENTS` is covered,
+because run-time file reads are invisible to the import scan.
 
 `tests/workflow_contracts/test_mutmut_config.py` parses imports throughout the
 selected tests and their local support modules. It fails when a repository
