@@ -107,6 +107,7 @@ def _with_indented_closer(indent: str) -> str:
     [
         pytest.param("", id="column-0"),
         pytest.param(" ", id="one-space"),
+        pytest.param("  ", id="two-spaces"),
         pytest.param("   ", id="three-spaces"),
     ],
 )
