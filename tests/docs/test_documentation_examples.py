@@ -25,6 +25,7 @@ from tests.documentation_examples import (
     DocumentedExample,
     documented_example,
     load_documented_examples,
+    parse_document,
     read_document,
     run_example,
     unmarked_fences,
@@ -90,11 +91,19 @@ OFFLINE_HTTP_PRELUDE = textwrap.dedent(
 )
 
 
-def _has_outcome_assertion(code: str) -> bool:
-    """Return whether ``code`` asserts its outcome at module level."""
+# Written to standard error after an example's final statement, so its
+# presence proves execution reached, and passed, the closing assert.
+REACHED_END = "tested-example: reached the closing assert"
+REACHED_END_EPILOGUE = f"\nimport sys as _sys\n_sys.stderr.write({REACHED_END!r})\n"
+
+
+def _ends_with_outcome_assertion(code: str) -> bool:
+    """Return whether ``code`` ends with a module-level ``assert``."""
     # An assert nested in a function, class, or branch may never execute, so
-    # only a top-level statement proves the example checked its outcome.
-    return any(isinstance(node, ast.Assert) for node in ast.parse(code).body)
+    # the outcome check must be the example's final top-level statement. The
+    # epilogue then proves that the interpreter reached it.
+    body = ast.parse(code).body
+    return bool(body) and isinstance(body[-1], ast.Assert)
 
 
 def _prelude_for(example: DocumentedExample) -> str:
@@ -114,13 +123,21 @@ def test_published_python_example_runs(
     example: DocumentedExample, tmp_path: Path
 ) -> None:
     """Each Python example runs cleanly and checks its own outcome."""
-    assert _has_outcome_assertion(example.body), (
-        f"{_located(example)} has no outcome check"
+    assert _ends_with_outcome_assertion(example.body), (
+        f"{_located(example)} does not end with a module-level outcome check"
     )
-    result = run_example(example, tmp_path, prelude=_prelude_for(example))
+    result = run_example(
+        example,
+        tmp_path,
+        prelude=_prelude_for(example),
+        epilogue=REACHED_END_EPILOGUE,
+    )
     assert result.returncode == 0, (
         f"{_located(example)} failed\n"
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+    )
+    assert REACHED_END in result.stderr, (
+        f"{_located(example)} exited before its closing assert ran"
     )
 
 
@@ -207,16 +224,29 @@ def _requirement_problem(requirement: str) -> str | None:
     ("code", "expected"),
     [
         pytest.param("x = 1\nassert x == 1\n", True, id="module-level"),
+        pytest.param("assert True\nx = 1\n", False, id="not-final"),
         pytest.param("def unused():\n    assert False\n", False, id="in-function"),
         pytest.param("if False:\n    assert True\n", False, id="in-branch"),
         pytest.param("class C:\n    assert True\n", False, id="in-class"),
     ],
 )
-def test_only_a_module_level_assert_counts_as_an_outcome_check(
+def test_only_a_closing_module_level_assert_counts_as_an_outcome_check(
     code: str, *, expected: bool
 ) -> None:
     """An assert that might never run does not prove an example's outcome."""
-    assert _has_outcome_assertion(code) is expected, code
+    assert _ends_with_outcome_assertion(code) is expected, code
+
+
+def test_an_early_exit_is_caught_before_the_closing_assert(tmp_path: Path) -> None:
+    """An example that exits early never reaches the end-of-example marker."""
+    [example] = parse_document(
+        "doc.md",
+        "<!-- tested-example: early-exit -->\n"
+        "```python\nraise SystemExit(0)\nassert False\n```\n",
+    )
+    result = run_example(example, tmp_path, epilogue=REACHED_END_EPILOGUE)
+    assert result.returncode == 0, result.stderr
+    assert REACHED_END not in result.stderr, "an early exit must be detected"
 
 
 @pytest.mark.parametrize(

@@ -339,7 +339,7 @@ def documented_example(identifier: str) -> DocumentedExample:
 
 
 def run_example(
-    example: DocumentedExample, cwd: Path, *, prelude: str = ""
+    example: DocumentedExample, cwd: Path, *, prelude: str = "", epilogue: str = ""
 ) -> subprocess.CompletedProcess[str]:
     """Run a published Python example in a fresh interpreter under ``cwd``.
 
@@ -358,6 +358,9 @@ def run_example(
         environment must be prepared without changing its text, such as
         replacing the network for an example that sends an HTTP request. The
         body still runs verbatim, in the namespace the prelude populated.
+    epilogue
+        Source that runs after the published body, such as a marker proving
+        that execution reached the end of the example.
 
     Returns
     -------
@@ -365,7 +368,7 @@ def run_example(
         The finished interpreter, with its captured output.
     """
     return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] runs the current interpreter on published example text
-        [sys.executable, "-c", prelude + example.body],
+        [sys.executable, "-c", prelude + example.body + epilogue],
         capture_output=True,
         check=False,
         cwd=cwd,

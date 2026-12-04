@@ -84,9 +84,9 @@ The README, the user's guide, and the migration guide now follow the
 documentation style guide's tested-correctness rule directly. Their fences stay
 inline, each preceded by a `<!-- tested-example: <identifier> -->` marker, and
 the shared loader in `tests/documentation_examples.py` reads the published
-text. Python examples run in a fresh interpreter and must assert their outcome
-at module level; output, install-command, and other non-Python fences each need
-a matching check, and an unmarked fence fails the suite.
+text. Python examples run in a fresh interpreter and must end by asserting
+their outcome at module level; output, install-command, and other non-Python
+fences each need a matching check, and an unmarked fence fails the suite.
 
 Inline examples suit these documents because each example is short and
 self-contained, so executing the published text verifies it without a separate

@@ -179,3 +179,13 @@ def test_run_example_runs_the_prelude_before_the_body(tmp_path: Path) -> None:
     )
     result = run_example(example, tmp_path, prelude="GREETING = 'hello'\n")
     assert (result.returncode, result.stdout) == (0, "hello\n"), result.stderr
+
+
+def test_run_example_runs_the_epilogue_after_the_body(tmp_path: Path) -> None:
+    """The epilogue sees the namespace that the published body left behind."""
+    [example] = parse_document(
+        "doc.md",
+        "<!-- tested-example: uses-epilogue -->\n```python\nvalue = 'done'\n```\n",
+    )
+    result = run_example(example, tmp_path, epilogue="\nprint(value)\n")
+    assert (result.returncode, result.stdout) == (0, "done\n"), result.stderr
