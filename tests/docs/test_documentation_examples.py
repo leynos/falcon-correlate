@@ -306,14 +306,21 @@ def test_readme_and_guide_install_commands_agree(readme_id: str, guide_id: str) 
 
 def test_migration_guide_pins_this_release() -> None:
     """The migration guide's install command pins the release it describes."""
-    example = documented_example("migration-install")
-    assert f'"{PROJECT_NAME}=={PROJECT_VERSION}"' in example.body, (
-        f"migration-install should pin {PROJECT_NAME}=={PROJECT_VERSION}"
+    pin = f"{PROJECT_NAME}=={PROJECT_VERSION}"
+    commands = _install_commands(documented_example("migration-install"))
+    assert commands == [["python", "-m", "pip", "install", pin]], (
+        f"migration-install should pip-install exactly {pin}"
     )
 
 
 def test_every_root_export_is_documented_in_the_users_guide() -> None:
     """Each name exported from the package root appears in the user's guide."""
     guide = read_document(USERS_GUIDE)
-    missing = sorted(name for name in falcon_correlate.__all__ if name not in guide)
+    # Match whole identifiers, so a name found only inside a longer one, such
+    # as ``Foo`` inside ``FooBar``, does not count as documented.
+    missing = sorted(
+        name
+        for name in falcon_correlate.__all__
+        if re.search(rf"\b{re.escape(name)}\b", guide) is None
+    )
     assert not missing, f"root exports missing from {USERS_GUIDE}: {missing}"

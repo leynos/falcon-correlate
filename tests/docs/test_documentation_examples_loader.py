@@ -97,6 +97,43 @@ def test_a_fence_line_with_an_info_string_stays_in_the_body() -> None:
     )
 
 
+def _with_indented_closer(indent: str) -> str:
+    """Return a one-line example whose only closer carries ``indent``."""
+    return f"<!-- tested-example: indented -->\n```python\nx = 1\n{indent}```\n"
+
+
+@pytest.mark.parametrize(
+    "indent",
+    [
+        pytest.param("", id="column-0"),
+        pytest.param(" ", id="one-space"),
+        pytest.param("   ", id="three-spaces"),
+    ],
+)
+def test_a_closer_indented_up_to_three_columns_closes(indent: str) -> None:
+    """A closer may carry at most three columns of indentation."""
+    [example] = parse_document("doc.md", _with_indented_closer(indent))
+    assert example.body == "x = 1\n", "the indented closer must end the body"
+
+
+@pytest.mark.parametrize(
+    "indent",
+    [
+        pytest.param("    ", id="four-spaces"),
+        pytest.param("     ", id="five-spaces"),
+        pytest.param("\t", id="tab-counts-as-four"),
+        pytest.param(" \t", id="space-then-tab-reaches-four"),
+    ],
+)
+def test_a_closer_indented_four_columns_is_content(indent: str) -> None:
+    """Four or more columns of indentation, tabs included, do not close."""
+    with pytest.raises(
+        DocumentationExampleError,
+        match=re.escape("doc.md:2: fence is not terminated"),
+    ):
+        parse_document("doc.md", _with_indented_closer(indent))
+
+
 @pytest.mark.parametrize(
     ("text", "diagnostic"),
     [
@@ -104,6 +141,11 @@ def test_a_fence_line_with_an_info_string_stays_in_the_body() -> None:
             "<!-- tested-example: gap -->\nProse.\n```python\nassert 1\n```\n",
             "doc.md:1: marker is not followed by a fence",
             id="marker-separated-by-text",
+        ),
+        pytest.param(
+            "<!-- tested-example: nested -->\n  ```python\n  assert 1\n  ```\n",
+            "doc.md:1: marker is not followed by a fence",
+            id="marker-above-indented-fence",
         ),
         pytest.param(
             "Intro.\n<!-- tested-example: orphan -->\n",
