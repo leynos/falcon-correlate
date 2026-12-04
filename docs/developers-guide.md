@@ -1303,6 +1303,7 @@ matching version pins and runs the same `make lint` entry point.
 | ------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
 | `UV`                           | First `uv` on `PATH`, falling back to `$(HOME)/.local/bin/uv`                        | Selects the `uv` launcher used by Python tool commands.      |
 | `UV_ENV`                       | `UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools`                                       | Keeps project-local `uv` cache and tool directories.         |
+| `GIT_SOURCE_ENV`               | `GIT_CONFIG_COUNT=0 GIT_EXEC_PATH= PATH='/usr/bin:/bin:$(PATH)'`                     | Isolates Git-sourced tools from session Git settings.        |
 | `RUFF_VERSION`                 | `0.16.4`                                                                             | Pins the Ruff formatter and lint command.                    |
 | `RUFF`                         | `$(UV_ENV) $(UV) run --with ruff==$(RUFF_VERSION) ruff`                              | Provides the pinned Ruff command.                            |
 | `TY_VERSION`                   | `0.0.74`                                                                             | Pins the Ty type-checking command.                           |
@@ -1358,6 +1359,28 @@ Do not change the runtime, Pylint, or Astroid pins casually; review them as a
 tooling change. Update the `df12-python-lints` dependency and
 `DF12_PYTHON_LINTS_REF` together so the plug-in and `ambrleaks` keep the same
 rule implementation.
+
+### Git-sourced tool environment
+
+`CV005_CONTRACTS`, `TYPOS_CONFIG_BUILDER` and `DF12_PYLINT_TOOL` install their
+tools from public Git sources, so each command starts with `GIT_SOURCE_ENV`.
+That prefix sets `GIT_CONFIG_COUNT=0` and clears `GIT_EXEC_PATH`, so session
+Git rewrites and transport helpers cannot redirect the fetch. It also puts
+`/usr/bin:/bin` before the inherited `PATH`, so the system `git` runs.
+
+The inherited `PATH` is single-quoted. On WSL it can contain an entry such as
+`/mnt/c/Program Files (x86)/...`, and unquoted parentheses would end the shell
+command line with a syntax error before the tool starts. Keep the quotes, and
+start every new Git-sourced tool command with `$(GIT_SOURCE_ENV)`.
+
+`tests/test_git_source_env_contract.py` owns this contract. It runs the
+assignment through `make` and the shell under a `PATH` that contains
+parentheses, and asks Make to expand each Git-sourced command to check its
+prefix. Run it on its own with:
+
+```bash
+uv run pytest tests/test_git_source_env_contract.py
+```
 
 ## Episodic lint policy
 
