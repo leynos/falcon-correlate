@@ -67,7 +67,6 @@ jobs:
           uv tool install mbake==1.4.6
           uv tool install ty==0.0.74
           uv tool install ruff==0.16.4
-          uv tool install nixie-cli==1.1.0
 
       - name: Validate Makefile
         run: mbake validate Makefile
