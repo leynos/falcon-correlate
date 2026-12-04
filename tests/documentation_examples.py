@@ -125,7 +125,12 @@ class _Fence:
         match = FENCE.fullmatch(line.strip())
         if match is None:
             return None
-        return cls(match["delimiter"], match["info"].strip())
+        delimiter, info = match["delimiter"], match["info"].strip()
+        # CommonMark forbids backticks in a backtick fence's info string, so
+        # a line such as "```python```" is an inline code span, not a fence.
+        if delimiter[0] == "`" and "`" in info:
+            return None
+        return cls(delimiter, info)
 
     def is_closed_by(self, line: str) -> bool:
         """Report whether ``line`` closes this fence."""

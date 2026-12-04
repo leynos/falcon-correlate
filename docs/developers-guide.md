@@ -562,10 +562,11 @@ exercise exactly what readers see:
 documents:
 
 - Every fence must be marked.
-- Every Python example must contain an `assert` that checks its documented
-  outcome. The suite runs each one, as published, in a fresh interpreter whose
-  working directory is an empty temporary directory, and fails if it exits
-  non-zero.
+- Every Python example must contain a module-level `assert` that checks its
+  documented outcome; an `assert` nested in a function, class, or branch might
+  never run, so it does not count. The suite runs each one, as published, in a
+  fresh interpreter whose working directory is an empty temporary directory,
+  and fails if it exits non-zero.
 - To show what an example prints, add a `text` or `plaintext` fence marked
   `<id>-output`. Its body must equal the standard output of example `<id>`, so
   write such examples with deterministic output: fixed IDs, and fixed

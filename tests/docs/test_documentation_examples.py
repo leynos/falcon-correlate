@@ -10,6 +10,7 @@ going untested. The loader and the marker contract live in
 from __future__ import annotations
 
 import ast
+import re
 import shlex
 import textwrap
 import tomllib
@@ -46,6 +47,13 @@ PROJECT_EXTRAS = frozenset(PYPROJECT["project"]["optional-dependencies"])
 # documents introduce alongside the package.
 THIRD_PARTY_REQUIREMENTS = frozenset({"celery[redis]", "gunicorn", "uvicorn"})
 INSTALLERS = (("python", "-m", "pip", "install"), ("uv", "add"))
+# The requirement forms the documents may use: a name, optional extras, and an
+# optional exact pin. Anything else, such as an empty pin, is malformed.
+REQUIREMENT = re.compile(
+    r"(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)"
+    r"(?:\[(?P<extras>[a-z0-9_-]+(?:,[a-z0-9_-]+)*)\])?"
+    r"(?:==(?P<pin>[0-9][A-Za-z0-9.+!-]*))?"
+)
 # README and user's guide install commands that must stay identical.
 INSTALL_PAIRS = (
     ("readme-install-pip", "guide-install-pip"),
@@ -83,8 +91,10 @@ OFFLINE_HTTP_PRELUDE = textwrap.dedent(
 
 
 def _has_outcome_assertion(code: str) -> bool:
-    """Return whether ``code`` contains an executable ``assert`` statement."""
-    return any(isinstance(node, ast.Assert) for node in ast.walk(ast.parse(code)))
+    """Return whether ``code`` asserts its outcome at module level."""
+    # An assert nested in a function, class, or branch may never execute, so
+    # only a top-level statement proves the example checked its outcome.
+    return any(isinstance(node, ast.Assert) for node in ast.parse(code).body)
 
 
 def _prelude_for(example: DocumentedExample) -> str:
@@ -179,16 +189,57 @@ def _requirement_problem(requirement: str) -> str | None:
     """Describe why ``requirement`` is not a valid documented install target."""
     if requirement in THIRD_PARTY_REQUIREMENTS:
         return None
-    name, _, pin = requirement.partition("==")
-    base, _, extras = name.partition("[")
-    if base != PROJECT_NAME:
+    match = REQUIREMENT.fullmatch(requirement)
+    if match is None:
+        return f"{requirement!r} is not a well-formed requirement"
+    if match["name"] != PROJECT_NAME:
         return f"{requirement!r} is not {PROJECT_NAME} or an allowed requirement"
-    unknown = set(filter(None, extras.removesuffix("]").split(","))) - PROJECT_EXTRAS
+    pin, extras = match["pin"], match["extras"] or ""
+    unknown = set(filter(None, extras.split(","))) - PROJECT_EXTRAS
     if unknown:
         return f"{requirement!r} names unknown extras {sorted(unknown)}"
     if pin and pin != PROJECT_VERSION:
         return f"{requirement!r} pins {pin}, not {PROJECT_VERSION}"
     return None
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        pytest.param("x = 1\nassert x == 1\n", True, id="module-level"),
+        pytest.param("def unused():\n    assert False\n", False, id="in-function"),
+        pytest.param("if False:\n    assert True\n", False, id="in-branch"),
+        pytest.param("class C:\n    assert True\n", False, id="in-class"),
+    ],
+)
+def test_only_a_module_level_assert_counts_as_an_outcome_check(
+    code: str, *, expected: bool
+) -> None:
+    """An assert that might never run does not prove an example's outcome."""
+    assert _has_outcome_assertion(code) is expected, code
+
+
+@pytest.mark.parametrize(
+    ("requirement", "problem"),
+    [
+        pytest.param(PROJECT_NAME, None, id="unpinned"),
+        pytest.param(f"{PROJECT_NAME}[httpx,celery]", None, id="extras"),
+        pytest.param(f"{PROJECT_NAME}=={PROJECT_VERSION}", None, id="pinned"),
+        pytest.param(f"{PROJECT_NAME}==", "not a well-formed", id="empty-pin"),
+        pytest.param(f"{PROJECT_NAME}[httpx", "not a well-formed", id="open-extras"),
+        pytest.param(f"{PROJECT_NAME}==0.0.1", "pins 0.0.1", id="wrong-pin"),
+        pytest.param(f"{PROJECT_NAME}[nope]", "unknown extras", id="unknown-extra"),
+        pytest.param("requests", "is not", id="other-project"),
+    ],
+)
+def test_requirement_validation(requirement: str, problem: str | None) -> None:
+    """Requirements are well-formed before their name, extras, and pin count."""
+    found = _requirement_problem(requirement)
+    if problem is None:
+        assert found is None, found
+    else:
+        assert found is not None, f"{requirement!r} should be rejected"
+        assert problem in found, found
 
 
 INSTALL_EXAMPLES = [

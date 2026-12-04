@@ -13,6 +13,7 @@ from tests.documentation_examples import (
     load_documented_examples,
     parse_document,
     run_example,
+    scan_document,
     unmarked_fences,
 )
 
@@ -50,6 +51,22 @@ def test_a_longer_fence_can_quote_a_shorter_one() -> None:
     text = "<!-- tested-example: quoted -->\n````markdown\n```\n````\n"
     [example] = parse_document("doc.md", text)
     assert example.body == "```\n", "the quoted fence should stay in the body"
+
+
+def test_an_inline_code_span_is_not_a_fence() -> None:
+    """A backtick in a backtick opener's info string makes the line prose."""
+    text = "Use ```python``` here.\n```python```\n"
+    scan = scan_document("doc.md", text)
+    assert (scan.examples, scan.unmarked) == ((), ()), (
+        "an inline code span must not open a fence"
+    )
+
+
+def test_a_tilde_fence_may_carry_backticks_in_its_info_string() -> None:
+    """Only a backtick fence restricts backticks in its info string."""
+    text = "<!-- tested-example: tilde -->\n~~~text `quoted`\nshown\n~~~\n"
+    [example] = parse_document("doc.md", text)
+    assert example.language == "text `quoted`", "a tilde opener keeps its info"
 
 
 def test_a_fence_line_with_an_info_string_stays_in_the_body() -> None:
