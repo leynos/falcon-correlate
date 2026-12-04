@@ -554,9 +554,11 @@ exercise exactly what readers see:
 - `unmarked_fences()` reports every fence without a marker, and
   `documented_example(identifier)` returns one example with its language, exact
   body, document, and line.
-- `run_example(example, cwd, prelude="")` runs a Python example in a fresh
-  interpreter under `cwd`. The optional prelude runs first, in the same
-  namespace.
+- `run_example(example, cwd, prelude="", epilogue="")` runs a Python example
+  in a fresh interpreter under `cwd`. The optional prelude runs first and the
+  optional epilogue runs after the body, both in the same namespace. The suite
+  uses the epilogue to write an end marker after the example's final `assert`,
+  so an example that exits early fails.
 
 `tests/docs/test_documentation_examples.py` applies these rules to the three
 documents:
