@@ -288,13 +288,17 @@ def unmarked_fences(source: str, text: str) -> list[str]:
 
 
 def _reject_duplicates(examples: list[DocumentedExample]) -> None:
-    """Raise when two examples share an identifier."""
-    seen: set[str] = set()
+    """Raise, naming both locations, when two examples share an identifier."""
+    first_seen: dict[str, DocumentedExample] = {}
     for example in examples:
-        if example.id in seen:
-            msg = f"duplicate tested-example identifier {example.id!r}"
+        original = first_seen.setdefault(example.id, example)
+        if original is not example:
+            msg = (
+                f"{example.source}:{example.line}: duplicate tested-example "
+                f"identifier {example.id!r} (first declared at "
+                f"{original.source}:{original.line})"
+            )
             raise DocumentationExampleError(msg)
-        seen.add(example.id)
 
 
 def read_document(path: str) -> str:

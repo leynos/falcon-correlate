@@ -133,7 +133,7 @@ def test_a_fence_line_with_an_info_string_stays_in_the_body() -> None:
         pytest.param(
             "<!-- tested-example: twice -->\n```python\nassert 1\n```\n"
             "<!-- tested-example: twice -->\n```python\nassert 2\n```\n",
-            "duplicate tested-example identifier 'twice'",
+            "doc.md:6: duplicate tested-example identifier 'twice'",
             id="duplicate-identifier",
         ),
     ],
