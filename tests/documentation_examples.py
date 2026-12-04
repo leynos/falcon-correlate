@@ -165,14 +165,19 @@ def _read_marker(source: str, lines: list[str], index: int) -> str | None:
     return identifier
 
 
+def _first_non_blank(lines: list[str], start: int) -> int | None:
+    """Return the index of the first non-blank line from ``start``, if any."""
+    return next(
+        (index for index in range(start, len(lines)) if lines[index].strip()), None
+    )
+
+
 def _next_fence(source: str, lines: list[str], index: int) -> tuple[int, _Fence]:
     """Return the fence that follows the marker at ``index``."""
     # Markdown formatters may put a blank line between the marker and its
     # fence, so blank lines are skipped; anything else breaks the pairing.
-    candidate = index + 1
-    while candidate < len(lines) and not lines[candidate].strip():
-        candidate += 1
-    if candidate >= len(lines):
+    candidate = _first_non_blank(lines, index + 1)
+    if candidate is None:
         raise DocumentationExampleError(_located(source, index, "marker has no fence"))
     line = lines[candidate]
     fence = _Fence.parse(line)
