@@ -1380,7 +1380,13 @@ labels from either: both are unbounded and can identify people.
 ## Interpret diagnostics
 
 All diagnostics use standard-library logging under the `falcon_correlate`
-logger namespace. None of them includes an incoming or rejected correlation ID.
+logger namespace. No message text includes a correlation ID. Records about the
+current request carry the request's selected ID in their `correlation_id`
+field, as any record logged during that request does, and a rejected incoming
+value is never placed in a message or a field. A traceback is different: the
+validator-failure warning attaches the validator's traceback, which contains
+whatever the validator put in its exception message, including a rejected ID if
+the validator quotes it.
 
 | Logger                               | Level     | Message                                                                 | Meaning                                                    |
 | ------------------------------------ | --------- | ----------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -1410,10 +1416,10 @@ becoming an attack surface or a privacy leak:
 
 - Incoming IDs are accepted only from configured trusted sources. By default,
   none are trusted.
-- The library never writes a rejected ID into its own log messages.
-  Diagnostics name the header, not the value. The one route by which a value
-  can reach the logs is a custom validator that raises an exception containing
-  it, because the warning carries the traceback.
+- The library never puts a rejected ID into a log message or a record field.
+  Diagnostics name the header, not the value. An attached traceback is outside
+  that guarantee: if a custom validator quotes the value in an exception it
+  raises, the validator-failure warning's traceback carries it.
 - Metrics events contain bounded labels only: no IDs and no client addresses.
 - Celery configuration records contain status fields only: no app details,
   backend URIs, credentials, payloads, or IDs.
