@@ -1380,13 +1380,16 @@ labels from either: both are unbounded and can identify people.
 ## Interpret diagnostics
 
 All diagnostics use standard-library logging under the `falcon_correlate`
-logger namespace. No message text includes a correlation ID. Records about the
-current request carry the request's selected ID in their `correlation_id`
-field, as any record logged during that request does, and a rejected incoming
-value is never placed in a message or a field. A traceback is different: the
-validator-failure warning attaches the validator's traceback, which contains
-whatever the validator put in its exception message, including a rejected ID if
-the validator quotes it.
+logger namespace. No message text includes a correlation ID, and a rejected
+incoming value is never placed in a message or a field. Records emitted after
+the middleware has selected the request's ID, such as the response-header and
+cleanup diagnostics, carry that ID in their `correlation_id` field. Records
+emitted during validation, before an ID is selected, carry only `header_name`;
+when `ContextualLogFilter` is attached, it fills their `correlation_id` from
+whatever ID was already active in the context, or `-` when none was. A
+traceback is different: the validator-failure warning attaches the validator's
+traceback, which contains whatever the validator put in its exception message,
+including a rejected ID if the validator quotes it.
 
 | Logger                               | Level     | Message                                                                 | Meaning                                                    |
 | ------------------------------------ | --------- | ----------------------------------------------------------------------- | ---------------------------------------------------------- |
