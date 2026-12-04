@@ -1,4 +1,23 @@
-"""Contracts for the published-example fence loader."""
+"""Contracts for the published-example fence loader.
+
+``tests/documentation_examples.py`` reads the README and the guides, pairs each
+``<!-- tested-example: id -->`` marker with the fenced block beneath it, and
+runs Python examples in a fresh interpreter. ``test_documentation_examples.py``
+trusts that loader to see every example exactly as a reader does, so this
+module pins the loader's own rules with named cases:
+
+- marked fences keep their order, language, opening line, and exact body;
+- blank lines may separate a marker from its fence, but prose may not;
+- a fence closes only on a bare run of its own character at least as long as
+  the opener, and a backtick opener cannot carry backticks in its info string;
+- every breach of the marker contract, and every unmarked fence, is reported
+  with its document and line rather than skipped; and
+- ``run_example`` runs a prelude before, and an epilogue after, the verbatim
+  published body.
+
+``tests/property/test_documentation_examples_loader.py`` states the fence
+closing, blank-line, and body-preservation rules as Hypothesis properties.
+"""
 
 from __future__ import annotations
 
