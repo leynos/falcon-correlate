@@ -77,3 +77,20 @@ inspects runnable examples as well as `src` and `tests`.
 The examples remain part of `PYLINT_TARGETS`. The current `make lint` pipeline
 runs both classic Pylint and DF12 Pylint over that target, so both passes
 inspect `src`, `tests`, and `examples`.
+
+## Addendum (2026-12-04): published examples in the README and guides
+
+The README, the user's guide, and the migration guide now follow the
+documentation style guide's tested-correctness rule directly. Their fences stay
+inline, each preceded by a `<!-- tested-example: <identifier> -->` marker, and
+the shared loader in `tests/documentation_examples.py` reads the published
+text. Python examples run in a fresh interpreter and must assert their outcome;
+output, install-command, and other non-Python fences each need a matching
+check, and an unmarked fence fails the suite.
+
+Inline examples suit these documents because each example is short and
+self-contained, so executing the published text verifies it without a separate
+source file. The quickstart keeps the AST-guarded region convention above,
+because its snippets build up one multi-file application in stages. The
+[developers' guide](../developers-guide.md#published-examples-in-the-readme-and-guides)
+describes the rules and the checks that enforce them.

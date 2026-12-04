@@ -7,6 +7,8 @@
   Asynchronous Server Gateway Interface (ASGI) applications.
 - [Quickstart](quickstart.md) gives the shortest tested path to a Falcon WSGI
   app with correlation ID response headers and logging.
+- [Migration guide: v0.1.0 to v0.2.0](v0-2-0-migration-guide.md) lists the
+  observable changes in version 0.2.0, each with its fix.
 - [Developers' guide](developers-guide.md) records maintainer workflows,
   quality gates, linting policy, and implementation conventions for
   contributors.
@@ -22,7 +24,8 @@
   records the original decision and its amendments; the current pipeline has
   six checks, from pinned Ruff through strict Skylos dead-code detection.
 - [ADR-002: tested documentation examples](adrs/adr-0002-tested-documentation-examples.md)
-  records the convention for runnable examples and AST-guarded guide snippets.
+  records the convention for runnable examples, AST-guarded quickstart
+  snippets, and the published examples run from the README and guides.
 - [ADR-003: docstring completeness and doctest gates](adrs/adr-0003-docstring-completeness-and-doctest-gates.md)
   records the NumPy docstring convention, exported-value documentation form,
   and layered completeness checks.

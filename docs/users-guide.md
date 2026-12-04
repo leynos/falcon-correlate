@@ -1,566 +1,735 @@
-# falcon-correlate User's Guide
+# falcon-correlate user's guide
 
-This guide provides instructions for using `falcon-correlate`, a correlation ID
-middleware for the Falcon web framework.
+This guide is for developers who build Falcon applications and want every
+request to carry a correlation ID through logs, outbound HTTP calls, and Celery
+tasks. It covers `falcon-correlate` 0.2.0, the first release published to PyPI.
+The project is still alpha: its public interfaces may change before 1.0, so pin
+the version an application depends on.
 
-## Installation
+The guide runs from a first working app to the advanced integration points. A
+reader new to the library can stop after
+[Add correlation IDs to an application](#add-correlation-ids-to-an-application)
+and return to later sections as each need arises. The
+[quickstart](quickstart.md) covers the same first steps as a tutorial that
+serves the app with a real server. Readers upgrading from 0.1.0 should start
+with the [0.2.0 migration guide](v0-2-0-migration-guide.md).
+
+Every Python example in this guide is complete and self-contained, and the test
+suite runs each one exactly as published. Each example ends with an `assert`
+that states its outcome, so it can be copied into a file and run to confirm the
+behaviour on any supported platform.
+
+## Install the package
+
+`falcon-correlate` needs Python 3.12 or later and Falcon 4.3.1 or later. It is
+a pure-Python package and runs on Linux, macOS, and Windows. Install it with
+pip:
+
+<!-- tested-example: guide-install-pip -->
 
 ```bash
-pip install falcon-correlate
+python -m pip install falcon-correlate
 ```
 
-## Quick Start
+Or add it to a [uv](https://docs.astral.sh/uv/) project:
 
-Follow the [quickstart](quickstart.md) for the canonical tutorial. It shows a
-minimal Falcon WSGI app, common configuration options, and standard logging
-integration using runnable examples that are checked by the test suite.
+<!-- tested-example: guide-install-uv -->
 
-## How It Works
+```bash
+uv add falcon-correlate
+```
 
-The middleware provides two hook points in the request/response lifecycle:
+The core package depends only on Falcon and, before Python 3.14, on
+`uuid-utils` for UUIDv7 generation. Two optional extras enable the propagation
+helpers:
 
-1. **`process_request(req, resp)`**: Called before routing the request to a
-   resource. This is where the correlation ID will be retrieved from incoming
-   headers or generated.
+| Extra    | Installs         | Enables                                                                                 |
+| -------- | ---------------- | --------------------------------------------------------------------------------------- |
+| `httpx`  | `httpx>=0.27,<1` | [Propagate IDs to downstream HTTP services](#propagate-ids-to-downstream-http-services) |
+| `celery` | `celery>=5,<6`   | [Propagate IDs through Celery](#propagate-ids-through-celery)                           |
 
-2. **`process_response(req, resp, resource, req_succeeded)`**: Called after the
-   resource responder has been invoked. This is where the correlation ID
-   established by this middleware will be added to response headers and any
-   cleanup will be performed.
+*Table 1: Optional extras and the features they enable.*
 
-For Falcon ASGI applications, `CorrelationIDMiddlewareASGI` exposes the same
-hook names as coroutine methods. Request selection, response-header echoing,
-and cleanup follow the same rules as the WSGI middleware.
+<!-- tested-example: guide-install-extras -->
 
-ASGI context variables are request-local. While an ASGI request is running,
-`req.context.correlation_id` and `correlation_id_var.get()` expose the same
-active correlation ID to application code. Concurrent ASGI requests keep
-separate values even when their resource responders overlap in the event loop.
-After response processing completes, `correlation_id_var` is reset to its
-previous ambient value. That value is usually `None` when no correlation ID was
-set before the request, but nested or already-populated contexts can restore a
-non-`None` value. Response header echoing still follows the
-`echo_header_in_response` setting.
+```bash
+python -m pip install "falcon-correlate[httpx,celery]"
+```
 
-### Header retrieval and trusted source behaviour
+The `celery` extra installs Celery itself but no broker transport. Install the
+transport for the broker in use alongside it, for example Redis:
 
-During `process_request`, the middleware reads the configured header name and
-checks whether the request originates from a trusted source. The correlation ID
-stored on `req.context.correlation_id` is determined as follows:
+<!-- tested-example: guide-install-celery-redis -->
 
-1. If a valid header value is present, the request source is trusted, and the
-   value passes validation (when a validator is configured), the incoming ID is
-   accepted after trimming leading and trailing whitespace.
+```bash
+python -m pip install "falcon-correlate[celery]" "celery[redis]"
+```
 
-2. If a valid header value is present and the request source is trusted, but
-   the value fails validation, the incoming ID is rejected and a new ID is
-   generated. The validation failure is logged at `DEBUG` level.
+Importing `falcon_correlate` never imports `httpx` or Celery, so an application
+that uses neither can install the core package alone.
 
-3. If a valid header value is present but the request source is not trusted,
-   the incoming ID is rejected and a new ID is generated using the configured
-   generator. The validator is not called in this case.
+## Add correlation IDs to an application
 
-4. If the header is missing, empty, or contains only whitespace, a new ID is
-   generated using the configured generator.
+Add `CorrelationIDMiddleware` to a Falcon WSGI app. Every request then gets a
+correlation ID, which application code reads from `req.context.correlation_id`
+and which the response echoes in an `X-Correlation-ID` header.
 
-When no validator is configured (the default), incoming IDs from trusted
-sources are accepted without format checking, preserving backwards
-compatibility.
+The example sends a request through `falcon.testing.TestClient`, so it runs
+without a server:
 
-This design ensures that every request receives a correlation ID for complete
-traceability, while preventing untrusted clients from injecting arbitrary IDs
-into the system.
-
-## Configuration Options
-
-The middleware accepts several configuration options as keyword-only arguments:
-
-### `CorrelationIDConfig`
-
-`CorrelationIDConfig` is the exported immutable configuration object used by
-`CorrelationIDMiddleware`. It is a frozen dataclass, so configuration state is
-validated and copied during construction, then exposed as read-only fields.
-
-| Field                     | Type                        | Default                   | Description                                                                         |
-| ------------------------- | --------------------------- | ------------------------- | ----------------------------------------------------------------------------------- |
-| `header_name`             | `str`                       | `"X-Correlation-ID"`      | Header used for incoming and outgoing IDs.                                          |
-| `trusted_sources`         | `Iterable[str]`             | `frozenset()`             | Trusted IP addresses or CIDR ranges.                                                |
-| `generator`               | `Callable[[], str]`         | `default_uuid7_generator` | Callable used when the middleware creates a new ID.                                 |
-| `validator`               | callable or `None`          | `None`                    | Optional validator for incoming trusted IDs.                                        |
-| `echo_header_in_response` | `bool`                      | `True`                    | Whether to copy the resolved ID into the response header during `process_response`. |
-| `metrics_recorder`        | `MetricsRecorder` or `None` | `None`                    | Optional synchronous callback for one selection event per request.                  |
-
-*Table 1: `CorrelationIDConfig` fields and defaults.*
-
-Pass a config object directly to build or share middleware configuration
-explicitly:
+<!-- tested-example: guide-first-app -->
 
 ```python
 import falcon
-from falcon_correlate import CorrelationIDConfig, CorrelationIDMiddleware
+import falcon.testing
 
-config = CorrelationIDConfig(
-    trusted_sources=["10.0.0.0/8"],
-    echo_header_in_response=True,
-)
-middleware = CorrelationIDMiddleware(config=config)
-app = falcon.App(middleware=[middleware])
+from falcon_correlate import CorrelationIDMiddleware
+
+
+class HelloResource:
+    def on_get(self, req: falcon.Request, resp: falcon.Response) -> None:
+        resp.media = {"correlation_id": req.context.correlation_id}
+
+
+app = falcon.App(middleware=[CorrelationIDMiddleware()])
+app.add_route("/hello", HelloResource())
+
+result = falcon.testing.TestClient(app).simulate_get("/hello")
+correlation_id = result.headers["X-Correlation-ID"]
+assert result.json == {"correlation_id": correlation_id}
+assert len(correlation_id) == 32  # a UUIDv7 in hexadecimal form
 ```
 
-The `CorrelationIDConfig.from_kwargs()` classmethod mirrors the middleware's
-keyword arguments and returns a validated config object. When `trusted_sources`
-is omitted or `None`, it defaults to an empty `frozenset`. When `generator` is
-omitted or `None`, it defaults to `default_uuid7_generator`. Unknown keyword
-arguments raise `TypeError("Unknown keyword arguments: …")`, with the unknown
-names sorted in the message.
+The request carried no correlation header, so the middleware generated a
+UUIDv7. UUIDv7 values start with a timestamp, so IDs generated later sort
+later, which keeps log searches and index lookups tidy.
+
+Place `CorrelationIDMiddleware` first in the middleware list. Falcon runs
+`process_request` hooks in list order, so any middleware listed after it can
+read the correlation ID, for example to log the start of each request.
+
+### What the middleware does on each request
+
+Falcon calls two hooks on the middleware:
+
+1. `process_request(req, resp)` runs before routing. It chooses the
+   correlation ID, stores it on `req.context.correlation_id`, and sets the
+   `correlation_id_var` context variable.
+2. `process_response(req, resp, resource, req_succeeded)` runs after the
+   responder, including when the responder raised an error. It echoes the ID in
+   the response header, when enabled, and then restores `correlation_id_var` to
+   the value it held before the request.
+
+The next sections explain how the ID is chosen and how to change each step.
+
+## Run under ASGI
+
+For a `falcon.asgi.App`, use `CorrelationIDMiddlewareASGI`. It accepts the same
+options and behaves the same way; only its hooks are coroutines:
+
+<!-- tested-example: guide-asgi-app -->
 
 ```python
-from falcon_correlate import CorrelationIDConfig, CorrelationIDMiddleware
+import falcon.asgi
+import falcon.testing
 
-config = CorrelationIDConfig.from_kwargs(
-    header_name="X-Request-ID",
-    trusted_sources=("127.0.0.1",),
-)
-middleware = CorrelationIDMiddleware(config=config)
+from falcon_correlate import CorrelationIDMiddlewareASGI, correlation_id_var
+
+
+class HelloResource:
+    async def on_get(
+        self, req: falcon.asgi.Request, resp: falcon.asgi.Response
+    ) -> None:
+        resp.media = {
+            "from_request": req.context.correlation_id,
+            "from_context": correlation_id_var.get(),
+        }
+
+
+app = falcon.asgi.App(middleware=[CorrelationIDMiddlewareASGI()])
+app.add_route("/hello", HelloResource())
+
+result = falcon.testing.TestClient(app).simulate_get("/hello")
+correlation_id = result.headers["X-Correlation-ID"]
+assert result.json == {"from_request": correlation_id, "from_context": correlation_id}
 ```
 
-The `trusted_sources` field is always frozen. Regardless of whether a `list`,
-`set`, `tuple`, or other iterable is supplied, `config.trusted_sources` is a
-`frozenset`, and mutations to the original input do not affect the config:
+Context variables are request-local under ASGI. Concurrent requests keep
+separate correlation IDs even when their responders interleave on the event
+loop, and after `process_response` completes, `correlation_id_var` returns to
+its previous value: usually `None`, but a nested or pre-populated context keeps
+its own value.
+
+## Understand how an ID is chosen
+
+During `process_request`, the middleware reads the configured header, strips
+leading and trailing whitespace, and then decides:
+
+1. A header that is missing, empty, or only whitespace: generate a new ID.
+2. A header from a source that is not trusted: generate a new ID. The
+   validator is not called.
+3. A header from a trusted source that passes the validator, or any header
+   from a trusted source when no validator is configured: accept it.
+4. A header from a trusted source that fails the validator, or whose validator
+   raises: generate a new ID.
+
+No source is trusted by default, so out of the box every request gets a fresh
+ID and a client cannot inject an arbitrary value into the logs. Each decision
+is also reported as a selection outcome, described in
+[Record selection metrics](#record-selection-metrics).
+
+## Accept IDs from upstream services
+
+When a gateway, load balancer, or another service already assigns correlation
+IDs, list its addresses in `trusted_sources`. Each entry is an IP address or a
+Classless Inter-Domain Routing (CIDR) network, in IPv4 or IPv6 form:
+
+<!-- tested-example: guide-trusted-sources -->
 
 ```python
-from falcon_correlate import CorrelationIDConfig
+import falcon
+import falcon.testing
 
-sources = ["10.0.0.0/8"]
-config = CorrelationIDConfig(trusted_sources=sources)
-sources.append("192.168.0.0/16")  # mutation has no effect
-assert "192.168.0.0/16" not in config.trusted_sources
-```
+from falcon_correlate import CorrelationIDMiddleware
 
-### header_name
 
-The HTTP header name used for incoming and outgoing correlation IDs.
+class EchoResource:
+    def on_get(self, req: falcon.Request, resp: falcon.Response) -> None:
+        resp.media = {"correlation_id": req.context.correlation_id}
 
-- **Type**: `str`
-- **Default**: `"X-Correlation-ID"`
 
-```python
-middleware = CorrelationIDMiddleware(header_name="X-Request-ID")
-```
-
-### trusted_sources
-
-A collection of IP addresses or Classless Inter-Domain Routing (CIDR) subnets
-considered trusted. Correlation IDs will only be accepted from requests
-originating from these addresses.
-
-- **Type**: `Iterable[str] | None`
-- **Default**: `None` (no sources trusted)
-
-Both exact IP addresses and CIDR subnet notation are supported:
-
-```python
 middleware = CorrelationIDMiddleware(
     trusted_sources=[
-        "127.0.0.1",  # Exact IPv4 address
-        "10.0.0.0/8",  # IPv4 CIDR subnet
-        "192.168.1.0/24",  # Another IPv4 subnet
-        "::1",  # Exact IPv6 address
-        "2001:db8::/32",  # IPv6 CIDR subnet
-    ]
+        "10.0.0.0/8",  # IPv4 network
+        "192.168.1.20",  # single IPv4 address
+        "2001:db8::/32",  # IPv6 network
+    ],
 )
+app = falcon.App(middleware=[middleware])
+app.add_route("/echo", EchoResource())
+client = falcon.testing.TestClient(app)
+headers = {"X-Correlation-ID": "gateway-7f3a"}
+
+from_gateway = client.simulate_get("/echo", headers=headers, remote_addr="10.1.2.3")
+from_internet = client.simulate_get("/echo", headers=headers, remote_addr="203.0.113.9")
+
+assert from_gateway.json["correlation_id"] == "gateway-7f3a"
+assert from_internet.json["correlation_id"] != "gateway-7f3a"
 ```
 
-**Important notes:**
+Trusted sources are checked when the configuration is built:
 
-- IP addresses and CIDR notations are validated at configuration time. Invalid
-  formats will raise `ValueError`.
-- CIDR notation must specify network addresses, not host addresses. For example,
-  `10.0.0.0/24` is valid, but `10.0.0.5/24` will raise an error because it has
-  host bits set.
-- An empty or unspecified `trusted_sources` means no sources are trusted, and
-  all incoming IDs are rejected. New IDs will be generated for every request.
+- An invalid address or network raises `ValueError`, for example
+  `Invalid IP address or CIDR notation: 'not-an-ip'`.
+- A network with host bits set, such as `10.0.0.5/24`, raises
+  `ValueError: Invalid CIDR notation '10.0.0.5/24': has host bits set`. Write
+  the network address, `10.0.0.0/24`, instead.
+- An empty string raises `ValueError`, and a bare string such as
+  `trusted_sources="10.0.0.1"` raises `TypeError`, because a string is not a
+  collection of sources.
 
-**Security note**: Only add IP addresses that are fully trusted to propagate
-correlation IDs. Misconfiguration could allow malicious actors to inject
-arbitrary IDs.
+The trust check uses `req.remote_addr`, the address of the peer that opened the
+connection. Behind a reverse proxy, that peer is the proxy, so list the proxy's
+address. Falcon does not consult `X-Forwarded-For` for `remote_addr`, which
+keeps a client from claiming a trusted address.
 
-### generator
+Only trust addresses that are fully under the operator's control. A trusted
+peer can set any correlation ID it likes, including values that contain control
+characters; see [Keep log lines safe](#keep-log-lines-safe).
 
-A callable that generates new correlation IDs. Must take no arguments and
-return a string.
+## Validate incoming IDs
 
-- **Type**: `Callable[[], str] | None`
-- **Default**: `default_uuid7_generator` (returns UUIDv7 hex strings via
-  `uuid.uuid7()` when available, otherwise `uuid-utils`)
+A validator adds a format check for IDs from trusted sources. It takes the
+stripped header value and returns `True` to accept it. The built-in
+`default_uuid_validator` accepts any UUID, versions 1 to 8, in hyphenated or
+32-character hexadecimal form, in either case:
 
-```python
-import uuid
-
-
-def custom_generator() -> str:
-    return f"req-{uuid.uuid4().hex[:8]}"
-
-
-middleware = CorrelationIDMiddleware(generator=custom_generator)
-```
-
-### validator
-
-An optional callable that validates incoming correlation IDs during request
-processing. Takes a string and returns `True` if the ID is valid, `False`
-otherwise. When a validator is configured, incoming IDs from trusted sources
-are checked before acceptance. Invalid IDs are discarded, a new ID is
-generated, and the failure is logged at `DEBUG` level.
-
-- **Type**: `Callable[[str], bool] | None`
-- **Default**: `None` (no validation beyond trust checking)
-
-When no validator is configured, incoming IDs from trusted sources are accepted
-without format checking. This maintains backwards compatibility.
-
-The library provides `default_uuid_validator` as a ready-to-use validator that
-accepts any standard UUID format (versions 1-8), both hyphenated (
-`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`) and hex-only (32 characters). It is
-case-insensitive and rejects empty, malformed, or excessively long strings.
+<!-- tested-example: guide-default-validator -->
 
 ```python
+import falcon
+import falcon.testing
+
 from falcon_correlate import CorrelationIDMiddleware, default_uuid_validator
 
-# Use the built-in UUID validator
-middleware = CorrelationIDMiddleware(validator=default_uuid_validator)
+
+class EchoResource:
+    def on_get(self, req: falcon.Request, resp: falcon.Response) -> None:
+        resp.media = {"correlation_id": req.context.correlation_id}
+
+
+middleware = CorrelationIDMiddleware(
+    trusted_sources=["127.0.0.1"],
+    validator=default_uuid_validator,
+)
+app = falcon.App(middleware=[middleware])
+app.add_route("/echo", EchoResource())
+client = falcon.testing.TestClient(app)
+
+uuid_id = "550e8400-e29b-41d4-a716-446655440000"
+accepted = client.simulate_get("/echo", headers={"X-Correlation-ID": uuid_id})
+replaced = client.simulate_get("/echo", headers={"X-Correlation-ID": "not-a-uuid"})
+
+assert accepted.json["correlation_id"] == uuid_id
+assert replaced.json["correlation_id"] != "not-a-uuid"
+assert default_uuid_validator("550E8400E29B41D4A716446655440000")
 ```
 
-For custom validation requirements, a custom validator function can be provided:
+Falcon's test client sends requests from `127.0.0.1`, which is why the example
+trusts that address.
+
+Any callable that takes a string and returns a boolean works as a validator:
+
+<!-- tested-example: guide-custom-validator -->
 
 ```python
 import re
 
-UUID_PATTERN = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-    re.IGNORECASE,
+from falcon_correlate import CorrelationIDMiddleware
+
+REQUEST_ID = re.compile(r"req-[0-9a-f]{8}")
+
+
+def is_request_id(value: str) -> bool:
+    return REQUEST_ID.fullmatch(value) is not None
+
+
+middleware = CorrelationIDMiddleware(
+    trusted_sources=["10.0.0.0/8"],
+    validator=is_request_id,
 )
-
-
-def uuid_validator(value: str) -> bool:
-    return bool(UUID_PATTERN.match(value))
-
-
-middleware = CorrelationIDMiddleware(validator=uuid_validator)
+assert middleware.validator is is_request_id
+assert is_request_id("req-0badf00d") and not is_request_id("req-0badf00d\n")
 ```
 
-**Logging note**: When an incoming ID fails validation, the middleware logs a
-`DEBUG`-level message. The rejected value is not included in the log to avoid
-log injection and privacy risks. To see these messages, configure logging to
-capture `DEBUG` output from the `falcon_correlate.middleware` logger.
+When an ID fails validation, the middleware generates a new one and logs
+`Correlation ID failed validation, generating new ID` at `DEBUG` on the
+`falcon_correlate.middleware` logger. If the validator itself raises, the
+middleware also logs
+`Validator raised an exception for correlation ID, treating as invalid` at
+`WARNING`, with the traceback, and carries on with a new ID. Neither record
+includes the rejected value.
 
-### Configuration and generator errors
+Without a validator, the middleware accepts any non-blank ID from a trusted
+source.
 
-Configuration validation failures are logged at `DEBUG` by the
-`falcon_correlate.middleware_config` logger. Each record has the structured
-fields `config_field` and `config_rejected_value`. Rejected strings are
-rendered with `repr()`, which escapes carriage returns and newlines. Other
-rejected values are rendered by qualified type name. Non-callable `generator`
-and `validator` values, and non-callable or asynchronous `metrics_recorder`
-values, are reported by type name only.
+## Generate IDs
 
-If the configured generator raises during a request, the
-`falcon_correlate.middleware` logger emits an `ERROR` record with
-`exc_info=True` and the configured `header_name`. It does not attach the
-incoming ID. The middleware then propagates the original exception.
+By default, new IDs come from `default_uuid7_generator`, which returns a UUIDv7
+as 32 hexadecimal characters. It uses the standard library's `uuid.uuid7()` on
+Python 3.14 and later, and the `uuid-utils` package on earlier versions.
 
-### `metrics_recorder`
+To use another format, pass any callable that takes no arguments and returns a
+string:
 
-`metrics_recorder` receives one immutable `CorrelationIDSelectionEvent` after
-the incoming ID has been classified and before any fallback ID is generated.
-One event is sent for every request outcome, including missing and untrusted
-headers, so the selection result remains available even if fallback generation
-later fails. Its fields are `outcome`, `trust`, and the configured
-`header_name` mapped to a finite label. `X-Correlation-ID` and `X-Request-ID`
-retain their canonical names; every other configured header maps to `other`.
-The event does not contain the incoming ID or `remote_addr`.
-
-The callback runs synchronously for both WSGI and ASGI middleware. Keep it
-quick and non-blocking: an ASGI callback runs on the event loop. If a recorder
-raises an exception, the middleware logs a `WARNING`, ignores the recorder
-failure, and continues processing the request.
-
-The possible selection outcomes are:
-
-| Outcome                    | Meaning                                                     |
-| -------------------------- | ----------------------------------------------------------- |
-| `missing`                  | No non-blank incoming ID was supplied.                      |
-| `untrusted`                | An incoming ID came from a source outside configured trust. |
-| `accepted`                 | A trusted incoming ID passed validation.                    |
-| `rejected_invalid`         | A trusted incoming ID failed validation.                    |
-| `rejected_validator_error` | The validator or its result raised during validation.       |
-
-*Table 2: Incoming correlation ID selection outcomes.*
-
-The trust value records whether the source was checked:
-
-| Trust           | Meaning                                                        |
-| --------------- | -------------------------------------------------------------- |
-| `trusted`       | The request source matched a configured trusted network.       |
-| `untrusted`     | The request source did not match a configured trusted network. |
-| `not_evaluated` | No non-blank incoming ID was present.                          |
-
-*Table 3: Source trust values in selection events.*
-
-A backend can use the enum outcomes, trust values, and allowlisted header
-labels as stable counter labels. Assuming `counter` is a counter supplied by
-the backend, a recorder can increment it with bounded event labels and be
-passed directly to middleware or through a pre-built configuration:
+<!-- tested-example: guide-custom-generator -->
 
 ```python
+import itertools
+
+import falcon
+import falcon.testing
+
+from falcon_correlate import CorrelationIDMiddleware
+
+sequence = itertools.count(1)
+
+
+def next_request_id() -> str:
+    return f"req-{next(sequence):06d}"
+
+
+app = falcon.App(middleware=[CorrelationIDMiddleware(generator=next_request_id)])
+client = falcon.testing.TestClient(app)
+
+first = client.simulate_get("/missing")
+second = client.simulate_get("/missing")
+
+assert first.headers["X-Correlation-ID"] == "req-000001"
+assert second.headers["X-Correlation-ID"] == "req-000002"
+```
+
+The response header is echoed even for a `404 Not Found`, because
+`process_response` runs for every request.
+
+If the generator raises, the middleware logs
+`Correlation ID generator raised an exception` at `ERROR` with the traceback
+and lets the exception propagate to Falcon's error handling. Keep generators
+simple and free of failure modes.
+
+## Control the response header
+
+`header_name` sets the header used both for incoming IDs and for the response
+echo. `echo_header_in_response=False` keeps the ID internal:
+
+<!-- tested-example: guide-response-header -->
+
+```python
+import falcon
+import falcon.testing
+
+from falcon_correlate import CorrelationIDMiddleware
+
+
+class EchoResource:
+    def on_get(self, req: falcon.Request, resp: falcon.Response) -> None:
+        resp.media = {"correlation_id": req.context.correlation_id}
+
+
+renamed = falcon.App(middleware=[CorrelationIDMiddleware(header_name="X-Request-ID")])
+renamed.add_route("/echo", EchoResource())
+quiet = falcon.App(middleware=[CorrelationIDMiddleware(echo_header_in_response=False)])
+quiet.add_route("/echo", EchoResource())
+
+renamed_result = falcon.testing.TestClient(renamed).simulate_get("/echo")
+quiet_result = falcon.testing.TestClient(quiet).simulate_get("/echo")
+
+assert renamed_result.headers["X-Request-ID"] == renamed_result.json["correlation_id"]
+assert "X-Correlation-ID" not in quiet_result.headers
+assert quiet_result.json["correlation_id"]  # still assigned internally
+```
+
+When echoing is enabled, the middleware overwrites any response header of the
+same name that a responder set. It echoes only an ID that it established
+itself: a `req.context.correlation_id` set by other code is left alone.
+
+## Configure the middleware
+
+Both middleware classes accept their options as keyword arguments, or as one
+`CorrelationIDConfig` object. A config object is immutable, validated when it
+is built, and safe to share between WSGI and ASGI apps:
+
+<!-- tested-example: guide-config-object -->
+
+```python
+import falcon
+import falcon.asgi
+
 from falcon_correlate import (
     CorrelationIDConfig,
     CorrelationIDMiddleware,
-    CorrelationIDSelectionEvent,
+    CorrelationIDMiddlewareASGI,
+    default_uuid_validator,
 )
 
+config = CorrelationIDConfig(
+    header_name="X-Request-ID",
+    trusted_sources=["10.0.0.0/8"],
+    validator=default_uuid_validator,
+)
 
-def record_selection(event: CorrelationIDSelectionEvent) -> None:
-    counter.labels(
-        outcome=event.outcome.value,
-        trust=event.trust.value,
-        header_name=event.header_name,
-    ).inc()
+wsgi_app = falcon.App(middleware=[CorrelationIDMiddleware(config=config)])
+asgi_app = falcon.asgi.App(middleware=[CorrelationIDMiddlewareASGI(config=config)])
 
-
-middleware = CorrelationIDMiddleware(metrics_recorder=record_selection)
-config = CorrelationIDConfig(metrics_recorder=record_selection)
-configured_middleware = CorrelationIDMiddleware(config=config)
+assert config.trusted_sources == frozenset({"10.0.0.0/8"})
+assert CorrelationIDMiddleware(config=config).header_name == "X-Request-ID"
 ```
 
-The event omits request-specific values, and its header label comes from a
-finite allowlist. Do not derive labels from incoming IDs or client addresses.
+| Field                     | Type                                      | Default                   | Meaning                                                |
+| ------------------------- | ----------------------------------------- | ------------------------- | ------------------------------------------------------ |
+| `header_name`             | `str`                                     | `"X-Correlation-ID"`      | Header read for incoming IDs and written in responses. |
+| `trusted_sources`         | iterable of `str`                         | empty                     | IP addresses and CIDR networks allowed to supply IDs.  |
+| `generator`               | `Callable[[], str]`                       | `default_uuid7_generator` | Creates new IDs.                                       |
+| `validator`               | `Callable[[str], bool]` or `None`         | `None`                    | Checks IDs from trusted sources.                       |
+| `echo_header_in_response` | `bool`                                    | `True`                    | Whether to write the ID into the response header.      |
+| `metrics_recorder`        | `MetricsRecorder` or `None`, keyword-only | `None`                    | Receives one selection event per request.              |
 
-## Context Variables
+*Table 2: `CorrelationIDConfig` fields and defaults.*
 
-The middleware provides two `contextvars.ContextVar` instances for
-request-scoped storage. These variables make the correlation ID and user ID
-available throughout the application — including code that does not have access
-to Falcon's `req` object, such as logging filters, utility functions, and
-downstream service clients.
+The config stores `trusted_sources` as a `frozenset`, whatever iterable it was
+given, so later changes to the original list have no effect.
+`CorrelationIDConfig.from_kwargs()` builds a config from the same keyword
+arguments the middleware accepts, and also treats `trusted_sources=None` and
+`generator=None` as "use the default".
 
-### correlation_id_var
+Configuration mistakes fail fast, when the config or middleware is built:
 
-A context variable for the current request's correlation ID.
+- `ValueError: header_name must not be empty` for an empty or blank header.
+- `TypeError: generator must be callable`, `validator must be callable`, or
+  `metrics_recorder must be callable` for a value that cannot be called.
+- `TypeError: metrics_recorder must be a synchronous callable` for an
+  `async def` recorder.
+- `TypeError: Unknown keyword arguments: …` for a misspelt option, with the
+  unknown names in sorted order.
+- `ValueError: Cannot specify both 'config' and individual parameters` when a
+  middleware gets both `config=` and keyword options.
 
-- **Type**: `contextvars.ContextVar[str | None]`
-- **Default**: `None`
+Each rejection is also logged at `DEBUG` on the
+`falcon_correlate.middleware_config` logger, with the structured fields
+`config_field` and `config_rejected_value`. Rejected strings appear in their
+escaped `repr()` form; other values, and every rejected callable, appear only
+as a type name.
+
+The middleware exposes its settings as read-only properties: `config`,
+`header_name`, `trusted_sources`, `generator`, `validator`, and
+`echo_header_in_response`.
+
+## Read the correlation ID in application code
+
+Inside a request, the correlation ID is available in two equivalent places:
+
+| Read it from                 | Use it when                                                                                          |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `req.context.correlation_id` | The code already has the Falcon request: responders, hooks, and middleware.                          |
+| `correlation_id_var.get()`   | The code has no request object: logging, service clients, utility functions, and Celery task bodies. |
+
+*Table 3: Two ways to read the active correlation ID.*
+
+The middleware sets both from the same value, so they always agree during a
+request:
+
+<!-- tested-example: guide-read-context-var -->
+
+```python
+import falcon
+import falcon.testing
+
+from falcon_correlate import CorrelationIDMiddleware, correlation_id_var
+
+
+def downstream_headers() -> dict[str, str]:
+    """Build headers for a call made deep inside the application."""
+    correlation_id = correlation_id_var.get()
+    return {"X-Correlation-ID": correlation_id} if correlation_id else {}
+
+
+class ReportResource:
+    def on_get(self, req: falcon.Request, resp: falcon.Response) -> None:
+        resp.media = {
+            "request": req.context.correlation_id,
+            "helper": downstream_headers()["X-Correlation-ID"],
+        }
+
+
+app = falcon.App(middleware=[CorrelationIDMiddleware()])
+app.add_route("/report", ReportResource())
+
+result = falcon.testing.TestClient(app).simulate_get("/report")
+assert result.json["request"] == result.json["helper"]
+assert correlation_id_var.get() is None  # restored once the request ended
+assert downstream_headers() == {}
+```
+
+`correlation_id_var` is a standard `contextvars.ContextVar[str | None]` whose
+default is `None`. Outside a request, for example in a script, a scheduled job,
+or a test, set it directly and restore it with the returned token. The logging
+filter, the `httpx` helpers, and the Celery publisher all read the value set
+this way:
+
+<!-- tested-example: guide-set-context-var -->
 
 ```python
 from falcon_correlate import correlation_id_var
 
-# Retrieve the current correlation ID (None if not set)
-cid = correlation_id_var.get()
+token = correlation_id_var.set("nightly-report-2026-12-04")
+try:
+    assert correlation_id_var.get() == "nightly-report-2026-12-04"
+finally:
+    correlation_id_var.reset(token)
+
+assert correlation_id_var.get() is None
 ```
 
-### user_id_var
+The middleware constructors also accept `correlation_id_context_var=` to store
+the ID in a different context variable. The logging filter and the `httpx` and
+Celery helpers read only `correlation_id_var`, so keep the default unless an
+application supplies all of its own integrations.
 
-A context variable for the current request's authenticated user ID.
+## Attach a user ID
 
-- **Type**: `contextvars.ContextVar[str | None]`
-- **Default**: `None`
+`user_id_var` is a second context variable, for the authenticated user. The
+middleware never sets it; the application's authentication code does, and the
+[logging filter](#add-ids-to-log-records) and
+[structlog processor](#use-structlog) read it. A small middleware placed after
+authentication can set and restore it:
+
+<!-- tested-example: guide-user-id -->
 
 ```python
-from falcon_correlate import user_id_var
+import falcon
+import falcon.testing
 
-# Retrieve the current user ID (None if not set)
-uid = user_id_var.get()
+from falcon_correlate import CorrelationIDMiddleware, user_id_var
+
+
+class UserIDMiddleware:
+    """Expose the authenticated user to logging for one request."""
+
+    def process_request(self, req: falcon.Request, resp: falcon.Response) -> None:
+        user_id = req.get_header("X-User-ID")  # stand-in for real authentication
+        req.context.user_id_token = user_id_var.set(user_id)
+
+    def process_response(
+        self,
+        req: falcon.Request,
+        resp: falcon.Response,
+        resource: object,
+        req_succeeded: bool,
+    ) -> None:
+        token = getattr(req.context, "user_id_token", None)
+        if token is not None:
+            user_id_var.reset(token)
+
+
+class WhoAmIResource:
+    def on_get(self, req: falcon.Request, resp: falcon.Response) -> None:
+        resp.media = {"user_id": user_id_var.get()}
+
+
+app = falcon.App(middleware=[CorrelationIDMiddleware(), UserIDMiddleware()])
+app.add_route("/whoami", WhoAmIResource())
+
+result = falcon.testing.TestClient(app).simulate_get(
+    "/whoami", headers={"X-User-ID": "user-42"}
+)
+assert result.json == {"user_id": "user-42"}
+assert user_id_var.get() is None
 ```
 
-**Note**: `correlation_id_var` lifecycle is managed automatically by the
-middleware. It is set during `process_request` and reset during
-`process_response`, including request-failure paths. The `user_id_var` is
-intended for use by authentication middleware or application code that
-identifies the current user.
+Like the correlation ID, a user ID ends up in log output. Store an opaque
+identifier rather than a name or email address.
 
-## Accessing the correlation ID
+## Add IDs to log records
 
-The middleware provides two ways to access the current request's correlation
-ID. Both methods always return the same value for the duration of a request,
-because the middleware sets them from the same source in `process_request`.
+`ContextualLogFilter` copies the active correlation ID and user ID onto every
+log record as the `correlation_id` and `user_id` attributes.
+`ContextualLogFormatter` renders them. Attach both to a handler:
 
-### Via `req.context.correlation_id`
-
-Within Falcon responders, hooks, and any code that has access to the `req`
-object, the correlation ID is available directly on the request context:
-
-```python
-class MyResource:
-    def on_get(self, req, resp):
-        cid = req.context.correlation_id
-        resp.media = {"correlation_id": cid}
-```
-
-This is the simplest approach when `req` is already in scope.
-
-### Via `correlation_id_var.get()`
-
-In code that does not have access to the Falcon `req` object — such as logging
-filters, utility functions, and downstream service clients — use the context
-variable instead:
-
-```python
-from falcon_correlate import correlation_id_var
-
-
-def build_downstream_headers():
-    cid = correlation_id_var.get()
-    if cid is not None:
-        return {"X-Correlation-ID": cid}
-    return {}
-```
-
-### When to use each method
-
-| Method                       | Use when                                                                                                                    |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `req.context.correlation_id` | Code already has access to the Falcon `req` object (responders, hooks, middleware). Simpler and more explicit.              |
-| `correlation_id_var.get()`   | Code does not have access to `req` (logging filters, utility functions, service clients, Celery tasks). Framework-agnostic. |
-
-Both methods are kept in sync by the middleware. There is no need to choose one
-exclusively — use whichever is most convenient for the call site.
-
-### echo_header_in_response
-
-Whether to copy the resolved correlation ID into the configured response header
-during `process_response`.
-
-- **Type**: `bool`
-- **Default**: `True`
-
-When enabled, the middleware uses the same `header_name` value for both the
-incoming request header and the outgoing response header. It only echoes a
-correlation ID that this middleware established during `process_request`; a
-pre-existing `req.context.correlation_id` from other code is not echoed. If the
-response already has a header with that name, it is overwritten with the
-resolved correlation ID.
-
-```python
-# Disable echoing correlation ID in responses
-middleware = CorrelationIDMiddleware(echo_header_in_response=False)
-```
-
-Example request and response:
-
-```http
-GET /hello HTTP/1.1
-Host: api.example.com
-X-Correlation-ID: 7f0c8a2f1b2e4a3b9d0f5c6e7a8b9c0d
-
-HTTP/1.1 200 OK
-Content-Type: application/json
-X-Correlation-ID: 7f0c8a2f1b2e4a3b9d0f5c6e7a8b9c0d
-```
-
-With `echo_header_in_response=False`, the request still gets a correlation ID
-internally, but the response omits the correlation header.
-
-## Logging integration
-
-The library provides `ContextualLogFilter`, a `logging.Filter` subclass that
-automatically injects the current correlation ID and user ID into log records,
-and `ContextualLogFormatter`, a `logging.Formatter` subclass that safely
-renders them. This allows format strings to include `%(correlation_id)s` and
-`%(user_id)s` without any manual per-call effort.
-
-When a context variable is not set (for example, outside a request), the
-placeholder string `"-"` is used instead.  If the record already carries the
-attribute (e.g. attached via `extra=` or a `LoggerAdapter`), the existing value
-is preserved and the filter does not overwrite it.
-
-### Basic usage
-
-Attach the filter and formatter to a handler:
+<!-- tested-example: guide-logging -->
 
 ```python
 import logging
-from falcon_correlate import ContextualLogFilter, ContextualLogFormatter
+import sys
 
-handler = logging.StreamHandler()
-handler.addFilter(ContextualLogFilter())
-handler.setFormatter(
-    ContextualLogFormatter(
-        "%(asctime)s [%(correlation_id)s] [%(user_id)s] %(name)s - %(message)s"
-    )
+import falcon
+import falcon.testing
+
+from falcon_correlate import (
+    ContextualLogFilter,
+    ContextualLogFormatter,
+    CorrelationIDMiddleware,
 )
 
-logger = logging.getLogger("myapp")
+handler = logging.StreamHandler(sys.stdout)
+handler.addFilter(ContextualLogFilter())
+handler.setFormatter(
+    ContextualLogFormatter("[%(correlation_id)s] [%(user_id)s] %(name)s: %(message)s")
+)
+logger = logging.getLogger("orders")
 logger.addHandler(handler)
 logger.setLevel(logging.INFO)
+
+
+class OrdersResource:
+    def on_get(self, req: falcon.Request, resp: falcon.Response) -> None:
+        logger.info("listing orders")
+        resp.media = []
+
+
+app = falcon.App(middleware=[CorrelationIDMiddleware(trusted_sources=["127.0.0.1"])])
+app.add_route("/orders", OrdersResource())
+
+logger.info("application started")
+result = falcon.testing.TestClient(app).simulate_get(
+    "/orders", headers={"X-Correlation-ID": "req-7f3a"}
+)
+assert result.headers["X-Correlation-ID"] == "req-7f3a"
 ```
 
-### Recommended format string
+It prints:
 
-The library exports `RECOMMENDED_LOG_FORMAT`, a ready-made format string that
-includes a timestamp, log level, correlation ID, user ID, logger name, and
-message:
+<!-- tested-example: guide-logging-output -->
+
+```text
+[-] [-] orders: application started
+[req-7f3a] [-] orders: listing orders
+```
+
+Outside a request, and when no user ID is set, the filter writes the placeholder
+`-`, so a format string that names `%(correlation_id)s` or `%(user_id)s` never
+fails. The filter never drops a record.
+
+Attach the filter to the handler, as above, rather than to a logger. A handler
+filter sees records from every logger that propagates to it, while a logger
+filter sees only records logged directly on that logger.
+
+### Use the recommended format
+
+`RECOMMENDED_LOG_FORMAT` adds a timestamp, level, both IDs, the logger name,
+and the message:
+
+<!-- tested-example: guide-recommended-format -->
 
 ```python
 from falcon_correlate import RECOMMENDED_LOG_FORMAT
 
-# Value:
-# "%(asctime)s - [%(levelname)s] - [%(correlation_id)s] - "
-# "[%(user_id)s] - %(name)s - %(message)s"
+assert RECOMMENDED_LOG_FORMAT == (
+    "%(asctime)s - [%(levelname)s] - [%(correlation_id)s] - "
+    "[%(user_id)s] - %(name)s - %(message)s"
+)
 ```
 
-This produces output like:
+This example formats one record in that layout. It fixes the record's time and
+renders it in Coordinated Universal Time (UTC), so the output is the same on
+every machine:
 
-```plaintext
-2026-02-25 14:30:00,123 - [INFO] - [abc123] - [user42] - myapp - Handling request
-```
-
-Use it with a handler:
+<!-- tested-example: guide-recommended-format-sample -->
 
 ```python
 import logging
+import time
+
+from falcon_correlate import RECOMMENDED_LOG_FORMAT, ContextualLogFormatter
+
+formatter = ContextualLogFormatter(RECOMMENDED_LOG_FORMAT)
+formatter.converter = time.gmtime
+
+record = logging.LogRecord(
+    "orders", logging.INFO, "orders.py", 1, "listing orders", None, None
+)
+record.created, record.msecs = 1796394600.0, 123.0  # 2026-12-04 14:30:00.123 UTC
+record.correlation_id, record.user_id = "req-7f3a", "user-42"
+
+line = formatter.format(record)
+print(line)
+assert line.endswith("[req-7f3a] - [user-42] - orders - listing orders")
+```
+
+It prints:
+
+<!-- tested-example: guide-recommended-format-sample-output -->
+
+```plaintext
+2026-12-04 14:30:00,123 - [INFO] - [req-7f3a] - [user-42] - orders - listing orders
+```
+
+### Configure logging with `dictConfig`
+
+Applications that configure logging with `logging.config.dictConfig` can name
+the filter and formatter by their dotted paths:
+
+<!-- tested-example: guide-dict-config -->
+
+```python
+import logging
+import logging.config
+
 from falcon_correlate import (
     RECOMMENDED_LOG_FORMAT,
     ContextualLogFilter,
     ContextualLogFormatter,
 )
 
-handler = logging.StreamHandler()
-handler.addFilter(ContextualLogFilter())
-handler.setFormatter(ContextualLogFormatter(RECOMMENDED_LOG_FORMAT))
-
-logger = logging.getLogger("myapp")
-logger.addHandler(handler)
-logger.setLevel(logging.INFO)
-```
-
-The constant is provided as a convenience; callers may supply a custom format
-string if the recommended layout does not suit their needs. Use
-`ContextualLogFormatter` rather than `logging.Formatter` so the correlation
-fields are escaped; see [Safe plaintext rendering](#safe-plaintext-rendering).
-
-### Using `dictConfig`
-
-For applications that configure logging via `logging.config.dictConfig`, the
-filter and formatter can be referenced by their dotted paths:
-
-```python
-import logging.config
-
-LOGGING_CONFIG = {
+logging.config.dictConfig({
     "version": 1,
     "disable_existing_loggers": False,
     "filters": {
-        "contextual": {
-            "()": "falcon_correlate.ContextualLogFilter",
-        },
+        "contextual": {"()": "falcon_correlate.ContextualLogFilter"},
     },
     "formatters": {
         "standard": {
             "class": "falcon_correlate.ContextualLogFormatter",
-            "format": (
-                "%(asctime)s [%(levelname)s] [%(correlation_id)s] "
-                "[%(user_id)s] %(name)s: %(message)s"
-            ),
+            "format": RECOMMENDED_LOG_FORMAT,
         },
     },
     "handlers": {
@@ -570,527 +739,515 @@ LOGGING_CONFIG = {
             "filters": ["contextual"],
         },
     },
-    "root": {
-        "handlers": ["console"],
-        "level": "INFO",
-    },
-}
+    "root": {"handlers": ["console"], "level": "INFO"},
+})
 
-logging.config.dictConfig(LOGGING_CONFIG)
+[console] = logging.getLogger().handlers
+assert isinstance(console.formatter, ContextualLogFormatter)
+assert any(isinstance(item, ContextualLogFilter) for item in console.filters)
 ```
 
-### Placeholder behaviour
+### Supply IDs explicitly
 
-When the correlation ID or user ID context variable is not set, the filter
-substitutes the string `"-"` on the log record. This ensures that format
-strings referencing `%(correlation_id)s` or `%(user_id)s` never raise a
-`KeyError` and produce clean output even outside request handling:
+The filter fills in only the attributes a record lacks. A value passed with
+`extra=` or through a `logging.LoggerAdapter` wins over the context variables,
+which suits background work that has its own identifier:
 
-```plaintext
-2026-02-23 12:00:00 [INFO] [-] [-] myapp: Application started
-2026-02-23 12:00:01 [INFO] [abc123] [user42] myapp: Handling request
-```
-
-### Preserving explicit metadata
-
-The filter only fills in attributes that are **missing** from the record. If a
-caller already attached `correlation_id` or `user_id` via `extra=` or a
-`LoggerAdapter`, the filter preserves those values.  This is useful for
-background jobs or other non-request code paths that want to supply their own
-traceability IDs:
-
-```python
-logger.info(
-    "Running background job",
-    extra={"correlation_id": "job-abc-123"},
-)
-# The filter will NOT overwrite "job-abc-123" with the contextvar
-# value (or the "-" placeholder).
-```
-
-`ContextualLogFormatter` escapes explicit metadata too, because it escapes
-whatever `correlation_id` and `user_id` the record carries at render time.
-
-### Safe plaintext rendering
-
-Correlation metadata can come from outside the application. A Celery task
-producer controls `task.request.correlation_id`, for example, and a trusted
-HTTP peer can supply an incoming ID. Those values may contain line breaks,
-escape sequences, or other control characters. A plain `logging.Formatter`
-renders them verbatim, so a crafted ID could fabricate log records or corrupt a
-terminal.
-
-`ContextualLogFormatter` is the logging-output safety boundary. It copies each
-record before formatting and escapes the `correlation_id` and `user_id` fields
-on the copy:
-
-| Character kind                        | Rendered as        |
-| ------------------------------------- | ------------------ |
-| Backslash                             | `\\`               |
-| Carriage return, line feed, tab       | `\r`, `\n`, `\t`   |
-| Other C0 controls, DEL, C1 controls   | `\xNN`             |
-| Unicode line and paragraph separators | `\u2028`, `\u2029` |
-
-Printable text, including non-ASCII identifiers, is unchanged.
-
-Wire it with the filter:
+<!-- tested-example: guide-explicit-metadata -->
 
 ```python
 import logging
-from falcon_correlate import (
-    RECOMMENDED_LOG_FORMAT,
-    ContextualLogFilter,
-    ContextualLogFormatter,
-)
+import sys
 
-handler = logging.StreamHandler()
+from falcon_correlate import ContextualLogFilter, ContextualLogFormatter
+
+handler = logging.StreamHandler(sys.stdout)
 handler.addFilter(ContextualLogFilter())
-handler.setFormatter(ContextualLogFormatter(RECOMMENDED_LOG_FORMAT))
+handler.setFormatter(ContextualLogFormatter("[%(correlation_id)s] %(message)s"))
+logger = logging.getLogger("jobs")
+logger.addHandler(handler)
+logger.setLevel(logging.INFO)
+
+logger.info("running cleanup", extra={"correlation_id": "job-abc-123"})
+job_logger = logging.LoggerAdapter(logger, {"correlation_id": "job-def-456"})
+job_logger.info("running export")
+assert job_logger.extra == {"correlation_id": "job-def-456"}
 ```
 
-Or through `dictConfig`:
+It prints:
 
-```python
-"formatters": {
-    "standard": {
-        "class": "falcon_correlate.ContextualLogFormatter",
-        "format": RECOMMENDED_LOG_FORMAT,
-    },
-},
+<!-- tested-example: guide-explicit-metadata-output -->
+
+```text
+[job-abc-123] running cleanup
+[job-def-456] running export
 ```
 
-The escaped fields are `correlation_id` and `user_id` only, whichever way the
-record received them: from the context variables, from `extra=`, or from a
-`LoggerAdapter`. The formatter escapes the rendering selected by the format
-string: text conversions (`%s`, `%r`, `%a`, and template substitutions) escape
-their text, `repr`, or `ascii` output, while numeric conversions such as
-`%(user_id)d` keep working because numeric conversions cannot emit control
-characters. A non-text value whose selected rendering contains a control
-character is escaped as text instead. Only fields that the format string
-renders are escaped, so an unused metadata attribute cannot affect formatting.
+### Keep log lines safe
 
-Percent (`%`) and template (`$`) styles are supported. The `%c` conversion is
-rejected, including its `%hc`, `%lc` and `%Lc` forms, because it renders an
-integer as an arbitrary character; brace (`{`) style is rejected because its
-format-spec language can render arbitrary text that the formatter cannot
-intercept. A field may appear more than once when its occurrences use the same
-conversion, or several numeric conversions, which each apply to the original
-value. Mixing conversions that render a field differently, such as `%s` with
-`%r`, raises `ValueError`. These errors are raised when the formatter is
-constructed. Messages, exception text and other record attributes are outside
-the formatter's scope. A `defaults` value that supplies a rendered correlation
-field is escaped like a record value, with the record taking precedence.
+Correlation metadata can come from outside the application: a trusted peer
+supplies the incoming header, and a Celery task producer supplies
+`task.request.correlation_id`. Such a value might contain a line break, and a
+plain `logging.Formatter` would print it verbatim, letting one crafted ID forge
+a whole extra log line.
 
-Escaping is a rendering decision. When a correlation field is rendered, the
-original record and the context variables keep their raw values, so structured
-handlers still see the original data and downstream propagation (HTTP headers,
-Celery message properties) still receives the exact correlation ID. Escaping
-does not make every value valid on every transport: HTTPX, for example, can
-reject a correlation ID containing CR or LF when it sends an HTTP/1.1 request.
+`ContextualLogFormatter` escapes the `correlation_id` and `user_id` fields on a
+copy of the record, so each record stays on one line:
 
-An exact `LogRecord` that carries neither correlation field is formatted
-directly, preserving the standard `logging.Formatter` behaviour, including the
-`ValueError` raised when a format string references a missing field. A record
-that carries a field the format does not render, and every `LogRecord`
-subclass, is still formatted on a copy, so the base formatter cannot add
-`message`, `asctime` or `exc_text` to the original.
-
-## Structlog integration
-
-For applications using [structlog](https://www.structlog.org/) for structured
-logging, the correlation ID and user ID context variables can be included in
-structured log output without any additional library code.
-
-### How it works
-
-The `falcon-correlate` middleware stores the correlation ID and user ID in
-standard `contextvars.ContextVar` instances (`correlation_id_var` and
-`user_id_var`). Structlog provides a `merge_contextvars` processor that merges
-context variables into the log event dictionary, but this processor only picks
-up variables bound via `structlog.contextvars.bind_contextvars()` — it does not
-automatically read arbitrary `ContextVar` instances such as
-`correlation_id_var` and `user_id_var`.
-
-To bridge this gap, a small custom processor can be added to the structlog
-configuration that reads directly from `falcon-correlate`'s context variables.
-
-### Custom processor (recommended)
-
-Define a processor function that reads from the library's context variables and
-adds them to the structlog event dictionary:
+<!-- tested-example: guide-safe-rendering -->
 
 ```python
+import logging
+import sys
+
+from falcon_correlate import ContextualLogFilter, ContextualLogFormatter
+
+handler = logging.StreamHandler(sys.stdout)
+handler.addFilter(ContextualLogFilter())
+handler.setFormatter(ContextualLogFormatter("[%(correlation_id)s] %(message)s"))
+logger = logging.getLogger("payments")
+logger.addHandler(handler)
+logger.setLevel(logging.INFO)
+
+forged = "abc\n[admin-session] refund approved"
+logger.info("card charged", extra={"correlation_id": forged})
+assert "\n" in forged  # the original value is untouched
+```
+
+It prints a single line:
+
+<!-- tested-example: guide-safe-rendering-output -->
+
+```text
+[abc\n[admin-session] refund approved] card charged
+```
+
+| Character                             | Rendered as      |
+| ------------------------------------- | ---------------- |
+| Backslash                             | `\\`             |
+| Carriage return, line feed, tab       | `\r`, `\n`, `\t` |
+| Other C0 controls, DEL, C1 controls   | `\xNN`           |
+| Unicode line and paragraph separators | ` `, ` `         |
+
+*Table 4: How `ContextualLogFormatter` escapes correlation fields.*
+
+Printable text, including non-ASCII identifiers, is unchanged. Escaping is only
+a rendering decision: the record, the context variables, and therefore outbound
+HTTP headers and Celery messages keep the exact original value.
+
+The formatter's scope and limits are deliberate:
+
+- It escapes only `correlation_id` and `user_id`, whether they came from the
+  context variables, `extra=`, a `LoggerAdapter`, or the formatter's
+  `defaults`. Messages, exception text, and other attributes are not changed.
+- It supports percent (`%`) and template (`$`) styles. It rejects brace (`{`)
+  style, and the `%c` conversion for either field, with `ValueError` when it is
+  constructed, because both can render text it cannot intercept.
+- Text conversions (`%s`, `%r`, `%a`) are escaped; numeric conversions such as
+  `%(user_id)d` still work. One field may not mix conversions that render it
+  differently, such as `%s` and `%r`.
+- A record that carries neither field formats exactly as it would with
+  `logging.Formatter`, including the standard `ValueError` for a format string
+  that names a missing field.
+
+Use `ContextualLogFormatter` for every plaintext handler that renders
+correlation fields. A structured handler, such as one writing JSON, encodes the
+raw values safely by itself.
+
+## Use structlog
+
+[structlog](https://www.structlog.org/) can include the same fields with a
+small processor. structlog's own `merge_contextvars` processor reads only
+values bound with `structlog.contextvars.bind_contextvars()`, not arbitrary
+context variables, so the processor reads `correlation_id_var` and
+`user_id_var` directly:
+
+<!-- tested-example: guide-structlog -->
+
+```python
+import io
+import json
+
+import structlog
+
 from falcon_correlate import correlation_id_var, user_id_var
 
 
 def inject_correlation_context(
-    logger: object,
-    method_name: str,
-    event_dict: dict[str, object],
+    logger: object, method_name: str, event_dict: dict[str, object]
 ) -> dict[str, object]:
-    """Inject correlation ID and user ID into structlog event dict."""
+    """Add the correlation and user IDs unless the event already has them."""
     event_dict.setdefault("correlation_id", correlation_id_var.get() or "-")
     event_dict.setdefault("user_id", user_id_var.get() or "-")
     return event_dict
-```
 
-Then include it in the structlog processor chain at application startup:
 
-```python
-import structlog
-
+output = io.StringIO()
 structlog.configure(
     processors=[
-        structlog.contextvars.merge_contextvars,  # optional, see note below
+        structlog.contextvars.merge_contextvars,
         inject_correlation_context,
         structlog.processors.add_log_level,
-        structlog.processors.TimeStamper(fmt="iso"),
-        structlog.dev.ConsoleRenderer(),
+        structlog.processors.JSONRenderer(),
     ],
-    logger_factory=structlog.PrintLoggerFactory(),
+    logger_factory=structlog.PrintLoggerFactory(file=output),
 )
+
+token = correlation_id_var.set("req-7f3a")  # the middleware does this per request
+try:
+    structlog.get_logger().info("handling request")
+finally:
+    correlation_id_var.reset(token)
+
+assert json.loads(output.getvalue()) == {
+    "event": "handling request",
+    "correlation_id": "req-7f3a",
+    "user_id": "-",
+    "level": "info",
+}
 ```
 
-`merge_contextvars` is not required by `inject_correlation_context` — the
-custom processor reads directly from `falcon-correlate`'s context variables.
-However, including `merge_contextvars` allows any additional values bound via
-`structlog.contextvars.bind_contextvars()` elsewhere in the application to
-appear in the log output as well. It can safely be omitted if that capability
-is not needed.
+The processor uses `setdefault`, so a value bound with `bind_contextvars()` or
+passed to the logger call wins, matching `ContextualLogFilter`. Keeping
+`merge_contextvars` in the chain is optional; it adds any other values the
+application binds.
 
-This produces structured output like:
+The processor does not escape values. Render with `JSONRenderer` or another
+structured renderer when correlation metadata can come from an untrusted
+producer; `structlog.dev.ConsoleRenderer` does not guarantee one line per event.
 
-```plaintext
-2026-02-27T12:00:00Z [info     ] Handling request    correlation_id=abc123 user_id=user42
-```
+An alternative is a second Falcon middleware, placed after
+`CorrelationIDMiddleware`, that calls `bind_contextvars()` in `process_request`
+and `clear_contextvars()` in `process_response`. The processor is simpler: it
+needs no extra middleware and also covers code that runs outside Falcon
+requests.
 
-The processor uses `setdefault` so that values explicitly bound via
-`structlog.contextvars.bind_contextvars()` or passed as keyword arguments to
-the logger are preserved, matching the "fill, don't overwrite" behaviour of
-`ContextualLogFilter`.
+## Propagate IDs to downstream HTTP services
 
-This enrichment does not escape values. `structlog.dev.ConsoleRenderer` also
-does not guarantee single-line output for arbitrary field values. When
-correlation metadata can come from an untrusted producer, render with
-`structlog.processors.JSONRenderer` (or another structured renderer) rather than
-`ConsoleRenderer`.
+Install the `httpx` extra in the service that makes outbound calls:
 
-### Alternative: `bind_contextvars` in middleware
-
-As an alternative to the custom processor, the context variables can be bridged
-by calling `structlog.contextvars.bind_contextvars()` in a second Falcon
-middleware that runs after `CorrelationIDMiddleware`:
-
-```python
-import structlog
-from falcon_correlate import correlation_id_var, user_id_var
-
-
-class StructlogContextMiddleware:
-    """Bridge falcon-correlate context variables into structlog."""
-
-    def process_request(self, req, resp):
-        cid = correlation_id_var.get()
-        uid = user_id_var.get()
-        structlog.contextvars.bind_contextvars(
-            correlation_id=cid or "-",
-            user_id=uid or "-",
-        )
-
-    def process_response(self, req, resp, resource, req_succeeded):
-        structlog.contextvars.clear_contextvars()
-```
-
-This approach works with `structlog.contextvars.merge_contextvars()` in the
-processor chain without needing a custom processor. However, the custom
-processor approach above is preferred because it requires no additional
-middleware and no per-request bridging calls.
-
-### Note on `merge_contextvars`
-
-`structlog.contextvars.merge_contextvars()` only merges context variables bound
-via `structlog.contextvars.bind_contextvars()`. It does not automatically pick
-up arbitrary `contextvars.ContextVar` instances such as `correlation_id_var` and
-`user_id_var`. This is why a bridging step — either the custom processor or
-the middleware approach above — is required.
-
-## httpx propagation
-
-When making outgoing HTTP calls to downstream services, the correlation ID
-should be propagated so that the entire request chain can be traced. The
-library provides both wrapper functions and reusable transports for `httpx`
-that handle this automatically.
-
-**Note**: `httpx` is an optional dependency. Install it separately:
+<!-- tested-example: guide-install-httpx -->
 
 ```bash
-pip install httpx
+python -m pip install "falcon-correlate[httpx]"
 ```
 
-### Choosing an approach
+Without `httpx`, importing `falcon_correlate` still works; calling a wrapper or
+creating a transport raises
+`ImportError: httpx is required to use falcon_correlate.httpx`.
 
-Use the wrapper functions when requests are made ad hoc and the call site
-already controls the `httpx.request(...)` invocation. Use the transport classes
-when the application relies on shared `httpx.Client` or `httpx.AsyncClient`
-instances and wants correlation header injection to happen transparently for
-every request sent through that client.
+### Wrap a shared client's transport
 
-### Synchronous wrapper usage
+For an `httpx.Client` that the application reuses, wrap its transport in
+`CorrelationIDTransport`. Every request sent through the client then carries
+the active correlation ID:
 
-Use `request_with_correlation_id` as a drop-in replacement for `httpx.request`:
-
-```python
-from falcon_correlate import request_with_correlation_id
-
-# The correlation ID header is injected automatically
-# when correlation_id_var is set (e.g. during a Falcon request).
-response = request_with_correlation_id("GET", "https://api.example.com/data")
-```
-
-All keyword arguments are passed through to `httpx.request`:
-
-```python
-response = request_with_correlation_id(
-    "POST",
-    "https://api.example.com/submit",
-    json={"key": "value"},
-    headers={"Authorization": "Bearer token"},
-    timeout=10,
-)
-```
-
-### Asynchronous wrapper usage
-
-Use `async_request_with_correlation_id` for async code:
-
-```python
-from falcon_correlate import async_request_with_correlation_id
-
-response = await async_request_with_correlation_id(
-    "GET", "https://api.example.com/data"
-)
-```
-
-The async variant creates a temporary `httpx.AsyncClient` for each call.
-
-### Transport usage with shared clients
-
-Use `CorrelationIDTransport` for a reusable synchronous client:
+<!-- tested-example: guide-httpx-transport -->
 
 ```python
 import httpx
-from falcon_correlate import CorrelationIDTransport
 
-base_transport = httpx.HTTPTransport()
+from falcon_correlate import CorrelationIDTransport, correlation_id_var
 
-with httpx.Client(transport=CorrelationIDTransport(base_transport)) as client:
-    response = client.get("https://api.example.com/data")
+client = httpx.Client(transport=CorrelationIDTransport(httpx.HTTPTransport()))
+
+token = correlation_id_var.set("req-7f3a")  # the middleware does this per request
+try:
+    response = client.get("https://inventory.example.com/stock")
+finally:
+    correlation_id_var.reset(token)
+    client.close()
+
+assert response.request.headers["X-Correlation-ID"] == "req-7f3a"
 ```
 
-Calling `CorrelationIDTransport.close()` delegates shutdown to the wrapped
-transport and forwards its runtime return value. Its declared return type
-remains `None` to match the HTTPX transport interface.
+`AsyncCorrelationIDTransport` does the same for `httpx.AsyncClient`:
 
-Use `AsyncCorrelationIDTransport` for a reusable async client:
+<!-- tested-example: guide-httpx-async-transport -->
+
+```python
+import asyncio
+
+import httpx
+
+from falcon_correlate import AsyncCorrelationIDTransport, correlation_id_var
+
+
+async def check_stock() -> httpx.Response:
+    transport = AsyncCorrelationIDTransport(httpx.AsyncHTTPTransport())
+    async with httpx.AsyncClient(transport=transport) as client:
+        return await client.get("https://inventory.example.com/stock")
+
+
+token = correlation_id_var.set("req-7f3a")
+try:
+    response = asyncio.run(check_stock())
+finally:
+    correlation_id_var.reset(token)
+
+assert response.request.headers["X-Correlation-ID"] == "req-7f3a"
+```
+
+The transports wrap any `httpx` transport, so they compose with retries,
+proxies, and test doubles. Closing or exiting the wrapper closes the wrapped
+transport.
+
+Both transports take an optional `header_name`. When the middleware uses a
+custom header, pass the same name so the ID travels under the header the next
+service reads:
+
+<!-- tested-example: guide-httpx-header-name -->
 
 ```python
 import httpx
-from falcon_correlate import AsyncCorrelationIDTransport
 
-base_transport = httpx.AsyncHTTPTransport()
+from falcon_correlate import CorrelationIDTransport, correlation_id_var
 
-async with httpx.AsyncClient(
-    transport=AsyncCorrelationIDTransport(base_transport)
-) as client:
-    response = await client.get("https://api.example.com/data")
+
+def echo(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200)
+
+
+transport = CorrelationIDTransport(
+    httpx.MockTransport(echo), header_name="X-Request-ID"
+)
+token = correlation_id_var.set("req-7f3a")
+try:
+    with httpx.Client(transport=transport) as client:
+        response = client.get("https://inventory.example.com/stock")
+finally:
+    correlation_id_var.reset(token)
+
+assert response.request.headers["X-Request-ID"] == "req-7f3a"
+assert "X-Correlation-ID" not in response.request.headers
 ```
 
-Calling `AsyncCorrelationIDTransport.aclose()` delegates shutdown to the
-wrapped transport and forwards its runtime return value, although its declared
-return type remains `None` to match the HTTPX transport interface.
+`httpx.MockTransport` stands in for the network here, so the example runs
+offline.
 
-The transport classes preserve an explicitly supplied correlation header on the
-outgoing request. If the caller already set `X-Correlation-ID`,
-`falcon-correlate` leaves that value unchanged.
+### Send one-off requests
 
-### HTTP client behaviour
+`request_with_correlation_id` is a drop-in replacement for `httpx.request`, and
+`async_request_with_correlation_id` is its asynchronous counterpart. Both pass
+their keyword arguments through unchanged:
 
-- When `correlation_id_var` is set (i.e. during a Falcon request handled
-  by `CorrelationIDMiddleware`), the `X-Correlation-ID` header is added to the
-  outgoing request.
-- When `correlation_id_var` is not set (e.g. outside request handling),
-  no header is added.
-- Existing headers passed by the caller are always preserved. The correlation
-  ID header is added alongside them, never replacing them.
-- If the caller explicitly sets the correlation header itself, both the wrapper
-  functions and the transport classes keep the caller's value.
+<!-- tested-example: guide-httpx-wrapper -->
 
-## Celery propagation
+```python
+from falcon_correlate import correlation_id_var, request_with_correlation_id
 
-When Falcon request-handling code publishes Celery tasks, the current
-correlation ID can be copied into the outgoing task message's Advanced Message
-Queuing Protocol (AMQP) `correlation_id` property. When a Celery worker later
-executes a task carrying that value, `falcon-correlate` also makes it available
-through `correlation_id_var` for the lifetime of the task body.
+token = correlation_id_var.set("req-7f3a")
+try:
+    response = request_with_correlation_id("GET", "https://inventory.example.com/stock")
+finally:
+    correlation_id_var.reset(token)
 
-**Note**: Celery is an optional dependency. Install the package with the Celery
-extra in any process that publishes tasks:
-
-```bash
-pip install "falcon-correlate[celery]"
+assert response.request.headers["X-Correlation-ID"] == "req-7f3a"
 ```
 
-If the Celery extra is not installed, importing `falcon_correlate` and
-`falcon_correlate.celery` remains safe. The Celery signal integration simply
-stays inactive, and Celery-specific project tests are reported as skipped in
-test environments where the optional dependency is absent.
+<!-- tested-example: guide-httpx-wrapper-options -->
 
-### Recommended setup with `configure_celery_correlation()`
+```python
+from falcon_correlate import correlation_id_var, request_with_correlation_id
 
-Use `configure_celery_correlation(app)` in each publisher and worker process.
-This is the recommended and required activation API for automatic integration.
+token = correlation_id_var.set("req-7f3a")
+try:
+    response = request_with_correlation_id(
+        "POST",
+        "https://inventory.example.com/reservations",
+        json={"sku": "BOOK-1", "quantity": 1},
+        headers={"Authorization": "Bearer example-token"},
+        timeout=10,
+    )
+finally:
+    correlation_id_var.reset(token)
 
-Call it during Celery application setup:
+assert response.request.headers["Authorization"] == "Bearer example-token"
+assert response.request.headers["X-Correlation-ID"] == "req-7f3a"
+```
+
+<!-- tested-example: guide-httpx-async-wrapper -->
+
+```python
+import asyncio
+
+from falcon_correlate import async_request_with_correlation_id, correlation_id_var
+
+token = correlation_id_var.set("req-7f3a")
+try:
+    response = asyncio.run(
+        async_request_with_correlation_id("GET", "https://inventory.example.com/stock")
+    )
+finally:
+    correlation_id_var.reset(token)
+
+assert response.request.headers["X-Correlation-ID"] == "req-7f3a"
+```
+
+The wrappers always use the `X-Correlation-ID` header, and the asynchronous
+wrapper opens a new `httpx.AsyncClient` for each call. For a custom header
+name, or to reuse connections, use a transport instead.
+
+### Header rules
+
+- When `correlation_id_var` holds a non-empty value, the helpers add it to the
+  outgoing request. Outside a request they add nothing.
+- A correlation header that the caller sets explicitly is kept as it is,
+  whatever its case, in both the wrappers and the transports.
+- Every other caller-supplied header, including repeated headers, is kept.
+  The wrappers never modify the caller's `headers` object or keyword arguments.
+- `httpx` can reject a header value that contains a carriage return or line
+  feed, so a malformed ID from a trusted peer may fail at the outbound call.
+  Configure a [validator](#validate-incoming-ids) to reject such IDs at the
+  edge instead.
+
+## Propagate IDs through Celery
+
+Celery propagation has two halves. A publisher process copies the request's
+correlation ID into each task message, and a worker process restores it for the
+task body, so logs and outbound calls made by the task carry the same ID as the
+request that queued it.
+
+Install the `celery` extra, plus a broker transport, in every process that
+publishes or runs tasks; see [Install the package](#install-the-package).
+
+### Configure the Celery application
+
+Call `configure_celery_correlation(app)` where the Celery application is
+created. It returns the same app, and repeated calls are harmless:
+
+<!-- tested-example: guide-celery-configure -->
 
 ```python
 from celery import Celery
-from falcon_correlate import CorrelationIDMiddleware, configure_celery_correlation
+
+from falcon_correlate import configure_celery_correlation
 
 celery_app = configure_celery_correlation(
-    Celery("myapp", broker="redis://localhost:6379/0")
+    Celery("billing", broker="redis://localhost:6379/0"),
 )
-middleware = CorrelationIDMiddleware()
+
+assert configure_celery_correlation(celery_app) is celery_app
 ```
 
-The helper connects the `before_task_publish`, `task_prerun`, and
-`task_postrun` receivers with stable dispatch UIDs in one idempotent call and
-returns the same app instance. It also wraps the app's `send_task` method so
-the publish handler can identify the actual publishing app while Celery emits
-its global signal. The helper defers result-backend inspection until an
-eligible publish has an ambient correlation ID and message properties, so it
-does not freeze Celery's lazy backend before application configuration has
-loaded. The first eligible publish attempts inspection, and only a definite
-verdict is cached for that app; failed inspections remain uncached and can be
-retried on later eligible publishes. While the verdict is unknown, Celery's
-task ID is preserved. Configured app instances must be hashable and
-weak-referenceable for the per-app verdict cache; Celery's own application
-instances satisfy this requirement.
+Configuration is required in 0.2.0: importing `falcon_correlate` neither
+imports Celery nor registers any signal handlers. Put the call in the module
+that defines the Celery app, so that both the web application and
+`celery -A <module> worker` run it when they import that module. Creating the
+app does not connect to the broker.
 
-Calling the helper is required for package-managed Celery propagation. Importing
-`falcon_correlate` or `falcon_correlate.celery` does not import Celery or
-connect the handlers, so library consumers can safely read the ambient context
-variable without mutating Celery's process-global signal registry. For workers,
-put the call in the module that defines the Celery app so
-`celery -A <module> worker` activates the handlers when it imports that module.
+### Follow a request into a task
 
-Those imports also emit no activation diagnostics. Each explicit configuration
-outcome is reported once per app through the `falcon_correlate.celery` logger:
-complete activation is `INFO`, and incomplete setup is `WARNING`. The record
-describes the three signal connections, publisher context setup, and the
-result-backend verdict. The activation record reports `unknown` because
-inspection is deferred. An eligible publish caches a definite verdict
-internally when inspection succeeds; this does not update or replace the
-activation record. An `unknown` backend verdict does not make registration
-incomplete. Records contain bounded status fields only; they do not include app
-representations, backend URIs, credentials, payloads, correlation IDs, or user
-IDs. The application controls whether `INFO` records are visible. These records
-confirm explicit setup only; they cannot detect a missing call to
-`configure_celery_correlation()`.
+This example runs the whole round trip in one process. The `memory://` broker
+and Celery's in-process test worker stand in for a real broker and a separate
+`celery worker` process:
 
-After explicit publisher configuration, normal task publishing APIs such as
-`delay()` and `apply_async()` propagate the request correlation ID when the
-publishing app's result backend is not `rpc://`. With the `rpc://` backend,
-Celery's task-ID correlation value is preserved. After explicit worker
-configuration, task execution sees the incoming value through
-`correlation_id_var.get()`.
+<!-- tested-example: guide-celery-round-trip -->
 
 ```python
-from falcon_correlate import correlation_id_var
+import queue
+
+import falcon
+import falcon.testing
+from celery import Celery
+from celery.contrib.testing.worker import start_worker
+
+from falcon_correlate import (
+    CorrelationIDMiddleware,
+    configure_celery_correlation,
+    correlation_id_var,
+)
+
+celery_app = configure_celery_correlation(Celery("billing", broker="memory://"))
+seen_by_worker: queue.Queue[str | None] = queue.Queue()
 
 
-def enqueue_invoice_email(user_id: str) -> None:
-    # During request handling, CorrelationIDMiddleware has already populated
-    # correlation_id_var for the current context.
-    send_invoice_email.delay(user_id)
-    assert correlation_id_var.get() is not None
+@celery_app.task
+def send_invoice_email(order_id: str) -> None:
+    seen_by_worker.put(correlation_id_var.get())
+
+
+class InvoiceResource:
+    def on_post(
+        self, req: falcon.Request, resp: falcon.Response, order_id: str
+    ) -> None:
+        send_invoice_email.delay(order_id)
+        resp.status = falcon.HTTP_202
+
+
+app = falcon.App(middleware=[CorrelationIDMiddleware()])
+app.add_route("/orders/{order_id}/invoice", InvoiceResource())
+
+with start_worker(celery_app, pool="solo", perform_ping_check=False):
+    result = falcon.testing.TestClient(app).simulate_post("/orders/42/invoice")
+    task_correlation_id = seen_by_worker.get(timeout=10)
+
+assert task_correlation_id == result.headers["X-Correlation-ID"]
 ```
 
-```python
-from falcon_correlate import correlation_id_var
+### Publishing and worker rules
 
+- Publishing with `delay()`, `apply_async()`, or `send_task()` while
+  `correlation_id_var` is set copies the value into the message's
+  `correlation_id` property, the Advanced Message Queuing Protocol (AMQP) field
+  Celery already sends.
+- The request value replaces Celery's default, which is the task ID. It also
+  replaces an explicit `apply_async(correlation_id=...)`, because that is the
+  only way to guarantee request-to-task propagation.
+- With no correlation ID set, the message is left exactly as Celery built it.
+- When the publishing app uses the `rpc://` result backend, the task ID is
+  kept as the message's correlation ID, because that backend relies on it to
+  return results. Such tasks do not inherit the request ID.
+- The result-backend check happens on the first publish that carries a
+  correlation ID, not during configuration, so it never forces Celery to load
+  its backend early. Until the check succeeds, the task ID is kept.
+- Inside a running task, `correlation_id_var.get()` returns the message's
+  correlation ID. After the task finishes, the worker context is restored, so
+  the next task never inherits a stale value.
 
-@celery_app.task(bind=True)
-def send_invoice_email(self, user_id: str) -> None:
-    task_correlation_id = correlation_id_var.get()
-    assert task_correlation_id == self.request.correlation_id
-```
+### Confirm the configuration
 
-### Behaviour
+`configure_celery_correlation()` logs its outcome once per app on the
+`falcon_correlate.celery` logger:
 
-- When `correlation_id_var` is set and a configured app publishes through its
-  `send_task` method, the first eligible publish with message properties
-  attempts result-backend inspection if no verdict is cached. A definite
-  verdict is cached only after successful inspection, and that cached value
-  controls later propagation. A non-RPC backend uses the ambient request value
-  as the publish-time `correlation_id`; an RPC backend preserves Celery's task
-  ID. This remains correct when `send_task()` publishes a task name registered
-  on another app.
-- The `before_task_publish` signal's `sender` is a task name, not the publisher
-  app. Configured apps therefore establish publisher identity around
-  `send_task()`; the handler does not infer it from task-registry ownership.
-  Signals emitted without that configured publisher context fall back to
-  Celery's active app.
-- If backend URI inspection raises, the verdict is not cached and the handler
-  preserves Celery's task ID until a later inspection succeeds.
-- When `correlation_id_var` is not set, `falcon-correlate` leaves Celery's
-  generated publish value unchanged.
-- If the caller passes `apply_async(correlation_id=...)` while a request
-  correlation ID is present, the ambient request value wins. Celery already
-  fills `correlation_id` by default, so overwriting the publish value is the
-  only way to guarantee request-to-task propagation through
-  `before_task_publish`.
-- If the publishing app's result backend is `rpc://`, `falcon-correlate`
-  preserves Celery's task-id correlation contract and does not overwrite the
-  publish `correlation_id`.
-- Inside a running Celery task, `correlation_id_var.get()` returns the
-  incoming task request correlation ID when one is present.
-- After the task finishes, `falcon-correlate` resets worker context
-  automatically so the next task does not inherit stale correlation data.
+- `Celery correlation configuration active.` at `INFO` when all three signal
+  handlers are connected and the app's `send_task` is wrapped.
+- `Celery correlation configuration incomplete.` at `WARNING` otherwise, for
+  example when Celery is not installed.
 
-### Advanced: direct worker lifecycle helpers
+The records carry bounded status fields, such as `registration_state`,
+`before_task_publish_state`, and `backend_rpc_verdict`. Their
+`backend_rpc_verdict` is always `unknown`, because the backend is checked
+later, on publish. The records never include app representations, backend URIs,
+credentials, payloads, or IDs. They confirm a call that was made; they cannot
+detect a process that forgot to make it.
 
-The package root also exports these supported lower-level signal receivers:
+### Advanced: connect the signal handlers directly
 
-- `propagate_correlation_id_to_celery` for `before_task_publish` in publisher
-  processes;
-- `setup_correlation_id_in_worker` for `task_prerun` in worker processes; and
-- `clear_correlation_id_in_worker` for `task_postrun` in worker processes.
+The package also exports the three signal receivers that
+`configure_celery_correlation()` connects:
 
-Use direct connection when custom signal wiring, a non-standard worker
-bootstrap, or a test harness needs to control receiver registration. These
-helpers are public API, and their signatures follow the public API
-compatibility policy. `configure_celery_correlation(app)` remains the
-recommended setup for the standard integration.
+- `propagate_correlation_id_to_celery` for `before_task_publish`, in
+  publisher processes;
+- `setup_correlation_id_in_worker` for `task_prerun`, in worker processes; and
+- `clear_correlation_id_in_worker` for `task_postrun`, in worker processes.
 
-Worker setup reads `task.request.correlation_id`. A non-empty string sets
-`correlation_id_var` and adds one reset token to a context-local stack. A
-missing, empty, or non-string ID adds a placeholder entry instead and leaves
-the correlation context unchanged. The setup helper takes `task` as a
-keyword-only argument and ignores other signal keyword arguments. Setup is not
-idempotent: every call adds one entry. Cleanup ignores all signal arguments,
-including `task`, and pops exactly one entry in LIFO order. A reset token
-restores the value it saved; a placeholder leaves the correlation context
-unchanged. Cleanup does nothing when the store or stack is empty.
+They are public API for custom signal wiring, unusual worker bootstraps, and
+test harnesses. Choose one approach per process: connecting a receiver manually
+for a signal that `configure_celery_correlation()` already manages can
+unbalance the worker's context stack. When connected directly, the publish
+receiver checks Celery's current app for the `rpc://` backend, because only a
+configured app records which app is publishing.
 
-Pair every setup with one cleanup in the same context and in LIFO order. A
-nested task without an ID therefore retains the enclosing task's correlation ID
-until the enclosing task finishes. Do not manually connect a receiver for a
-signal already managed by `configure_celery_correlation(app)`: duplicate work
-can unbalance the context token stack. Choose one registration approach per
-process.
+The worker receivers keep a context-local stack. Setup reads
+`task.request.correlation_id`: a non-empty string is set on
+`correlation_id_var` and its reset token is pushed; anything else pushes a
+placeholder and leaves the context unchanged. Cleanup pops one entry and
+restores it. Pair every setup with exactly one cleanup, in the same context and
+in last-in, first-out (LIFO) order. A nested task without an ID therefore keeps
+the enclosing task's ID until the enclosing task finishes:
 
-The following example uses `SimpleNamespace` as a task stand-in. Celery passes
-the real task to its `task_prerun` receiver:
+<!-- tested-example: guide-celery-worker-helpers -->
 
 ```python
 from types import SimpleNamespace
@@ -1101,86 +1258,221 @@ from falcon_correlate import (
     setup_correlation_id_in_worker,
 )
 
-task = SimpleNamespace(request=SimpleNamespace(correlation_id="task-correlation-id"))
+outer = SimpleNamespace(request=SimpleNamespace(correlation_id="outer-id"))
+inner = SimpleNamespace(request=SimpleNamespace(correlation_id=None))
 
-
-def run_task_body() -> None:
-    assert correlation_id_var.get() == "task-correlation-id"
-
-
+setup_correlation_id_in_worker(task=outer)
 try:
-    setup_correlation_id_in_worker(task=task)
-    run_task_body()
+    setup_correlation_id_in_worker(task=inner)
+    try:
+        assert correlation_id_var.get() == "outer-id"
+    finally:
+        clear_correlation_id_in_worker()
+    assert correlation_id_var.get() == "outer-id"
 finally:
     clear_correlation_id_in_worker()
+
+assert correlation_id_var.get() is None
 ```
 
-## Full Configuration Example
+`SimpleNamespace` stands in for the Celery task that the `task_prerun` signal
+passes as `task=`. Setup ignores every other signal argument, and cleanup
+ignores all of them.
+
+## Record selection metrics
+
+`metrics_recorder` receives one `CorrelationIDSelectionEvent` per request,
+after the incoming ID has been classified and before any new ID is generated.
+An event has three fields, all with a small, fixed set of values, so they make
+safe metric labels:
+
+- `outcome`, an `IncomingIDOutcome`;
+- `trust`, a `SourceTrust`; and
+- `header_name`: `X-Correlation-ID`, `X-Request-ID`, or `other` for any other
+  configured header.
+
+| `IncomingIDOutcome`        | Meaning                                                     |
+| -------------------------- | ----------------------------------------------------------- |
+| `missing`                  | No non-blank incoming ID was supplied.                      |
+| `untrusted`                | An incoming ID came from a source outside configured trust. |
+| `accepted`                 | A trusted incoming ID passed validation.                    |
+| `rejected_invalid`         | A trusted incoming ID failed validation.                    |
+| `rejected_validator_error` | The validator, or the truth test of its result, raised.     |
+
+*Table 5: Incoming correlation ID selection outcomes.*
+
+| `SourceTrust`   | Meaning                                                         |
+| --------------- | --------------------------------------------------------------- |
+| `trusted`       | The request source matched a configured trusted network.        |
+| `untrusted`     | The request source did not match a configured trusted network.  |
+| `not_evaluated` | No non-blank incoming ID was present, so trust was not checked. |
+
+*Table 6: Source trust values in selection events.*
+
+Both enums are string enums, so `event.outcome.value` is a plain label. This
+recorder counts events by label; a real one would increment a counter in the
+application's metrics library instead:
+
+<!-- tested-example: guide-metrics -->
 
 ```python
+import collections
+
 import falcon
-from falcon_correlate import CorrelationIDMiddleware
+import falcon.testing
+
+from falcon_correlate import (
+    CorrelationIDMiddleware,
+    CorrelationIDSelectionEvent,
+    IncomingIDOutcome,
+    MetricsRecorder,
+    SourceTrust,
+)
+
+counts: collections.Counter[tuple[str, str, str]] = collections.Counter()
 
 
-def custom_generator() -> str:
-    import uuid
+def record_selection(event: CorrelationIDSelectionEvent) -> None:
+    counts[event.outcome.value, event.trust.value, event.header_name] += 1
 
+
+recorder: MetricsRecorder = record_selection
+middleware = CorrelationIDMiddleware(
+    trusted_sources=["127.0.0.1"], metrics_recorder=recorder
+)
+client = falcon.testing.TestClient(falcon.App(middleware=[middleware]))
+
+client.simulate_get("/")
+client.simulate_get("/", headers={"X-Correlation-ID": "upstream-1"})
+client.simulate_get("/", headers={"X-Correlation-ID": "x"}, remote_addr="203.0.113.9")
+
+assert counts == {
+    (
+        IncomingIDOutcome.missing.value,
+        SourceTrust.not_evaluated.value,
+        "X-Correlation-ID",
+    ): 1,
+    ("accepted", "trusted", "X-Correlation-ID"): 1,
+    ("untrusted", "untrusted", "X-Correlation-ID"): 1,
+}
+```
+
+The recorder runs synchronously in both WSGI and ASGI middleware; under ASGI it
+runs on the event loop, so keep it quick and non-blocking. An `async def`
+recorder is rejected when the middleware is configured. If a recorder raises,
+the middleware logs `Metrics recorder raised an exception, ignoring` at
+`WARNING` and handles the request normally.
+
+Events never contain the incoming ID or the client address. Do not derive
+labels from either: both are unbounded and can identify people.
+
+## Interpret diagnostics
+
+All diagnostics use standard-library logging under the `falcon_correlate`
+logger namespace. None of them includes an incoming or rejected correlation ID.
+
+| Logger                               | Level     | Message                                                                 | Meaning                                                    |
+| ------------------------------------ | --------- | ----------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `falcon_correlate.middleware`        | `DEBUG`   | `Correlation ID failed validation, generating new ID`                   | A trusted ID was rejected by the validator.                |
+| `falcon_correlate.middleware`        | `WARNING` | `Validator raised an exception for correlation ID, treating as invalid` | The validator is faulty; the traceback is attached.        |
+| `falcon_correlate.middleware`        | `WARNING` | `Metrics recorder raised an exception, ignoring`                        | The metrics recorder is faulty; the request carries on.    |
+| `falcon_correlate.middleware`        | `ERROR`   | `Correlation ID generator raised an exception`                          | The generator failed; the exception propagates.            |
+| `falcon_correlate.middleware`        | `WARNING` | `Failed to echo correlation ID response header`                         | Writing the response header failed; the error propagates.  |
+| `falcon_correlate.middleware_config` | `DEBUG`   | `Correlation ID configuration validation failed for …`                  | A configuration value was rejected; see the exception.     |
+| `falcon_correlate.celery`            | `INFO`    | `Celery correlation configuration active.`                              | Celery propagation is fully configured.                    |
+| `falcon_correlate.celery`            | `WARNING` | `Celery correlation configuration incomplete.`                          | A signal or the publisher wrapper could not be configured. |
+
+*Table 7: Diagnostics emitted by `falcon-correlate`.*
+
+Middleware records carry a structured `header_name` field. The middleware also
+logs `DEBUG` records about response-header echoing, which help when a response
+unexpectedly lacks its header.
+
+Log records and metrics events contain only text labels, never colour or
+symbols alone, so they read the same in a terminal, a log viewer, or a screen
+reader.
+
+## Understand the safety and privacy boundary
+
+`falcon-correlate` is built so that correlation IDs help tracing without
+becoming an attack surface or a privacy leak:
+
+- Incoming IDs are accepted only from configured trusted sources. By default,
+  none are trusted.
+- Rejected IDs are never logged. Diagnostics name the header, not the value.
+- Metrics events contain bounded labels only: no IDs and no client addresses.
+- Celery configuration records contain status fields only: no app details,
+  backend URIs, credentials, payloads, or IDs.
+- `ContextualLogFormatter` stops a crafted ID from forging extra lines in
+  plaintext logs, while leaving the original value intact for propagation.
+- The library stores nothing beyond the current request's context. It writes
+  no files and opens no network connections of its own.
+
+Correlation IDs and user IDs do appear in application logs, response headers,
+outbound requests, and task messages: that is their purpose. Use opaque values
+for both, and never put personal data in a correlation ID.
+
+## Put it all together
+
+This example combines the options covered above for a service behind an
+internal gateway:
+
+<!-- tested-example: guide-complete-configuration -->
+
+```python
+import logging
+import uuid
+
+import falcon
+
+from falcon_correlate import (
+    RECOMMENDED_LOG_FORMAT,
+    ContextualLogFilter,
+    ContextualLogFormatter,
+    CorrelationIDConfig,
+    CorrelationIDMiddleware,
+    CorrelationIDSelectionEvent,
+)
+
+
+def generate_id() -> str:
     return str(uuid.uuid4())
 
 
-def custom_validator(value: str) -> bool:
-    # Accept any non-empty string up to 64 characters
-    return bool(value) and len(value) <= 64
+def accept_short_ids(value: str) -> bool:
+    return 0 < len(value) <= 64 and value.isprintable()
 
 
-middleware = CorrelationIDMiddleware(
+def record_selection(event: CorrelationIDSelectionEvent) -> None:
+    logging.getLogger("metrics").debug("correlation id %s", event.outcome.value)
+
+
+config = CorrelationIDConfig(
     header_name="X-Request-ID",
     trusted_sources=["10.0.0.0/8", "192.168.0.0/16"],
-    generator=custom_generator,
-    validator=custom_validator,
+    generator=generate_id,
+    validator=accept_short_ids,
     echo_header_in_response=True,
+    metrics_recorder=record_selection,
 )
+app = falcon.App(middleware=[CorrelationIDMiddleware(config=config)])
 
-app = falcon.App(middleware=[middleware])
+handler = logging.StreamHandler()
+handler.addFilter(ContextualLogFilter())
+handler.setFormatter(ContextualLogFormatter(RECOMMENDED_LOG_FORMAT))
+logging.getLogger().addHandler(handler)
+
+assert config.validator is accept_short_ids
+assert not accept_short_ids("x" * 65)
 ```
 
-## Current Status
+## Where to go next
 
-The following functionality is now implemented:
-
-- Middleware configuration options (header name, generator, validator, etc.).
-- Header retrieval and whitespace normalization.
-- Trusted source IP/CIDR matching.
-- Default UUIDv7 generator implementation.
-- Automatic correlation ID generation for requests without valid incoming IDs.
-- Custom generator injection support.
-- Default UUID validator for incoming ID format validation.
-- Validation integration into request processing: incoming IDs from trusted
-  sources are validated (when a validator is configured) before acceptance, with
-  `DEBUG`-level logging of failures.
-- Context variables (`correlation_id_var` and `user_id_var`) for
-  request-scoped storage via `contextvars`.
-- Correlation ID context variable lifecycle management: `correlation_id_var` is
-  set during request processing and reset during response cleanup.
-- Dual access to the correlation ID via `req.context.correlation_id` and
-  `correlation_id_var.get()`, both always in sync during request handling.
-- `ContextualLogFilter` for injecting correlation ID and user ID into standard
-  library log records, with `"-"` placeholder when context is not set.
-  Pre-existing record attributes (e.g. from `extra=`) are preserved.
-- `ContextualLogFormatter` for escaping correlation ID and user ID control
-  characters in plaintext log output while keeping the raw values intact.
-- `RECOMMENDED_LOG_FORMAT` constant providing a ready-made format string for
-  use with `ContextualLogFormatter` or `dictConfig`.
-- Structlog integration documentation with custom processor and
-  `bind_contextvars` bridging approaches (task 3.2).
-- httpx propagation wrapper functions (`request_with_correlation_id` and
-  `async_request_with_correlation_id`) for injecting the correlation ID into
-  outgoing HTTP requests (task 4.1.1).
-- httpx transport classes (`CorrelationIDTransport` and
-  `AsyncCorrelationIDTransport`) for shared client configuration that injects
-  the correlation ID into outgoing HTTP requests (task 4.1.2).
-- Celery publish propagation via `propagate_correlation_id_to_celery`, which
-  injects the ambient request correlation ID into outgoing task message
-  properties (task 4.2.1).
-
-See the [roadmap](roadmap.md) for the full implementation plan.
+- The [quickstart](quickstart.md) serves an app with Gunicorn and shows the
+  header with `curl`.
+- The [0.2.0 migration guide](v0-2-0-migration-guide.md) lists what changed
+  since 0.1.0.
+- The [changelog](../CHANGELOG.md) records every release.
+- The [design document](falcon-correlation-id-middleware-design.md) explains
+  the architecture and the reasoning behind these behaviours.
+- The [roadmap](roadmap.md) shows planned features and progress.

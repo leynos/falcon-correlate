@@ -1,0 +1,164 @@
+"""Contracts for the published-example fence loader."""
+
+from __future__ import annotations
+
+import re
+import typing as typ
+
+import pytest
+
+from tests.documentation_examples import (
+    DocumentationExampleError,
+    documented_example,
+    load_documented_examples,
+    parse_document,
+    run_example,
+    unmarked_fences,
+)
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
+
+
+def test_examples_keep_their_order_and_exact_text() -> None:
+    """Each marked fence, in either fence style, yields its exact body."""
+    text = (
+        "<!-- tested-example: first -->\n```python\nassert 1\n```\n"
+        "Prose between examples.\n"
+        "<!-- tested-example: second -->\n\n~~~text\nshown\n~~~\n"
+    )
+    examples = parse_document("doc.md", text)
+    assert [(example.id, example.line) for example in examples] == [
+        ("first", 2),
+        ("second", 8),
+    ], "examples must keep their order and opening line"
+    assert [(example.language, example.body) for example in examples] == [
+        ("python", "assert 1\n"),
+        ("text", "shown\n"),
+    ], "examples must keep their language and exact text"
+
+
+def test_blank_lines_may_separate_a_marker_from_its_fence() -> None:
+    """Formatters may insert blank lines, which do not break the pairing."""
+    text = "<!-- tested-example: spaced -->\n\n\n```python\nassert 1\n```\n"
+    [example] = parse_document("doc.md", text)
+    assert example.id == "spaced", "blank lines must not detach a marker"
+
+
+def test_a_longer_fence_can_quote_a_shorter_one() -> None:
+    """A four-backtick fence stays open across a three-backtick line."""
+    text = "<!-- tested-example: quoted -->\n````markdown\n```\n````\n"
+    [example] = parse_document("doc.md", text)
+    assert example.body == "```\n", "the quoted fence should stay in the body"
+
+
+def test_a_fence_line_with_an_info_string_stays_in_the_body() -> None:
+    """Only a bare fence closes an example, as CommonMark requires."""
+    text = "<!-- tested-example: nested -->\n```markdown\n```python\nx = 1\n```\n"
+    [example] = parse_document("doc.md", text)
+    assert example.body == "```python\nx = 1\n", (
+        "the inner opening fence and its code should stay in the body"
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "diagnostic"),
+    [
+        pytest.param(
+            "<!-- tested-example: gap -->\nProse.\n```python\nassert 1\n```\n",
+            "doc.md:1: marker is not followed by a fence",
+            id="marker-separated-by-text",
+        ),
+        pytest.param(
+            "Intro.\n<!-- tested-example: orphan -->\n",
+            "doc.md:2: marker has no fence",
+            id="marker-without-fence",
+        ),
+        pytest.param(
+            "<!-- tested-example: open -->\n```python\nassert 1\n",
+            "doc.md:2: fence is not terminated",
+            id="unterminated-fence",
+        ),
+        pytest.param(
+            "<!-- tested-example: bare -->\n```\nassert 1\n```\n",
+            "doc.md:2: fence should declare a language",
+            id="fence-without-language",
+        ),
+        pytest.param(
+            "<!-- tested-example: Bad_Name -->\n```python\nassert 1\n```\n",
+            "doc.md:1: invalid tested-example identifier 'Bad_Name'",
+            id="invalid-identifier",
+        ),
+        pytest.param(
+            "<!-- tested-example:missing-space -->\n```python\nassert 1\n```\n",
+            "doc.md:1: malformed tested-example marker",
+            id="malformed-marker",
+        ),
+        pytest.param(
+            "<!-- tested-example: twice -->\n```python\nassert 1\n```\n"
+            "<!-- tested-example: twice -->\n```python\nassert 2\n```\n",
+            "duplicate tested-example identifier 'twice'",
+            id="duplicate-identifier",
+        ),
+    ],
+)
+def test_contract_breaches_report_their_location(text: str, diagnostic: str) -> None:
+    """Each breach of the marker contract names the document and line."""
+    with pytest.raises(DocumentationExampleError, match=re.escape(diagnostic)):
+        parse_document("doc.md", text)
+
+
+@pytest.mark.parametrize(
+    ("text", "diagnostic"),
+    [
+        pytest.param(
+            "```bash\nls\n```\n",
+            "doc.md:1: fence is missing a tested-example marker",
+            id="unmarked-backtick-fence",
+        ),
+        pytest.param(
+            "~~~python\nassert 1\n~~~\n",
+            "doc.md:1: fence is missing a tested-example marker",
+            id="unmarked-tilde-fence",
+        ),
+        pytest.param(
+            "- item\n\n  ```python\n  assert 1\n  ```\n",
+            "doc.md:3: fence must start at column 0",
+            id="indented-fence",
+        ),
+    ],
+)
+def test_unmarked_fences_are_reported(text: str, diagnostic: str) -> None:
+    """A fence without a marker is reported rather than silently skipped."""
+    assert unmarked_fences("doc.md", text) == [diagnostic], (
+        "the unmarked fence must be reported with its location"
+    )
+
+
+def test_marker_text_inside_an_unmarked_fence_is_ignored() -> None:
+    """A marker quoted inside an unmarked block is content, not a marker."""
+    text = "````markdown\n<!-- tested-example: quoted -->\n```python\n```\n````\n"
+    assert parse_document("doc.md", text) == [], "quoted markers must not count"
+    assert len(unmarked_fences("doc.md", text)) == 1, "only the outer fence counts"
+
+
+def test_published_identifiers_are_unique_across_documents() -> None:
+    """Loading every document succeeds, so no identifier is reused."""
+    identifiers = [example.id for example in load_documented_examples()]
+    assert len(identifiers) == len(set(identifiers)), "identifiers must be unique"
+
+
+def test_an_unknown_identifier_raises_key_error() -> None:
+    """Asking for an unpublished example fails loudly."""
+    with pytest.raises(KeyError, match="no-such-example"):
+        documented_example("no-such-example")
+
+
+def test_run_example_runs_the_prelude_before_the_body(tmp_path: Path) -> None:
+    """The prelude prepares the namespace that the published body then uses."""
+    [example] = parse_document(
+        "doc.md",
+        "<!-- tested-example: uses-prelude -->\n```python\nprint(GREETING)\n```\n",
+    )
+    result = run_example(example, tmp_path, prelude="GREETING = 'hello'\n")
+    assert (result.returncode, result.stdout) == (0, "hello\n"), result.stderr

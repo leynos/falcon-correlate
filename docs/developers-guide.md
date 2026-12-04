@@ -534,6 +534,65 @@ run:
 uv run pytest tests/docs/test_quickstart_doc_matches_examples.py -v
 ```
 
+### Published examples in the README and guides
+
+`README.md`, `docs/users-guide.md`, and `docs/v0-2-0-migration-guide.md` hold
+their examples inline rather than embedding regions from `examples/`. Every
+fence in those documents is preceded by a
+`<!-- tested-example: <identifier> -->` marker; only blank lines may separate
+the marker from its fence. The shared loader,
+`tests/documentation_examples.py`, reads the published text, so the tests
+exercise exactly what readers see:
+
+- `scan_document(source, text)` enforces the marker contract. It raises
+  `DocumentationExampleError` for a malformed marker or identifier, a marker
+  with anything other than blank lines before its fence, a marked fence without
+  a language, an unterminated fence, or a repeated identifier.
+- `unmarked_fences()` reports every fence without a marker, and
+  `documented_example(identifier)` returns one example with its language, exact
+  body, document, and line.
+- `run_example(example, cwd, prelude="")` runs a Python example in a fresh
+  interpreter under `cwd`. The optional prelude runs first, in the same
+  namespace.
+
+`tests/docs/test_documentation_examples.py` applies these rules to the three
+documents:
+
+- Every fence must be marked.
+- Every Python example must contain an `assert` that checks its documented
+  outcome. The suite runs each one, as published, in a fresh interpreter whose
+  working directory is an empty temporary directory, and fails if it exits
+  non-zero.
+- To show what an example prints, add a `text` or `plaintext` fence marked
+  `<id>-output`. Its body must equal the standard output of example `<id>`, so
+  write such examples with deterministic output: fixed IDs, and fixed
+  timestamps rendered in UTC.
+- A `bash` or `shell` fence may contain only `python -m pip install` or
+  `uv add` commands. Each requirement must be this project, with extras that
+  `pyproject.toml` declares, or a listed peer such as `celery[redis]`. The
+  `readme-install-pip` and `guide-install-pip` fences must be identical, as
+  must the two `uv add` fences, and `migration-install` must pin the version in
+  `pyproject.toml`.
+- Any other fence language fails the suite until a check covers it.
+- Every name in `falcon_correlate.__all__` must appear in the user's guide.
+
+Examples that send HTTP requests to placeholder hosts are listed in
+`OFFLINE_HTTP_EXAMPLES`. They run with HTTPX's default transports replaced by
+an in-process echo transport, so the published text runs verbatim without
+network access. Celery examples use the `memory://` broker and Celery's
+in-process test worker, so they need no external services either.
+
+`tests/docs/test_documentation_examples_loader.py` pins the loader's rules with
+named cases, `tests/property/test_documentation_examples_loader.py` states the
+fence-closing, blank-line, and body-preservation rules as Hypothesis
+properties, and `tests/bdd/documentation_examples.feature` states the
+newcomer's path as behavioural scenarios. Run the published-example checks on
+their own with:
+
+```bash
+uv run pytest tests/docs tests/bdd/test_documentation_examples_steps.py -v
+```
+
 ## Workflow pins and Dependabot
 
 Dependabot owns the upgrade of GitHub Actions and reusable workflows, including
