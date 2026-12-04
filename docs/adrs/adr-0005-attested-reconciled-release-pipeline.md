@@ -109,9 +109,12 @@ and the tag's GitHub Release as the second, reconciled destination.
 ## Consequences
 
 The untagged `0.2.0` changelog entry is re-dated to 2026-10-26 and will be
-published unchanged as the first PyPI release with distributions. The `v0.1.0`
-GitHub Release remains asset-less; the artefact download-path defect is
-recorded in `CHANGELOG.md` rather than repaired with unaudited manual uploads.
+published as the first PyPI release with distributions. Before the tag, the
+entry takes the actual release date, as the release guide requires; issue
+[#324](https://github.com/leynos/falcon-correlate/issues/324) re-dated it to
+2026-12-04. The `v0.1.0` GitHub Release remains asset-less; the artefact
+download-path defect is recorded in `CHANGELOG.md` rather than repaired with
+unaudited manual uploads.
 
 The PyPI project endpoint currently returns 404. Before the first release,
 maintainers must create a pending Trusted Publisher for project
