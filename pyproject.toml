@@ -1,7 +1,7 @@
 [project]
 name = "falcon-correlate"
 version = "0.2.0"
-description = "falcon-correlate package"
+description = "Correlation ID middleware for Falcon, with logging, httpx, and Celery propagation"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "ISC" }
@@ -22,6 +22,13 @@ dependencies = [
     "falcon>=4.3.1,<5",
     "uuid-utils>=0.14,<1; python_version < \"3.14\"",
 ]
+
+[project.urls]
+Homepage = "https://df12.studio"
+Repository = "https://github.com/leynos/falcon-correlate"
+Documentation = "https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md"
+Changelog = "https://github.com/leynos/falcon-correlate/blob/main/CHANGELOG.md"
+Issues = "https://github.com/leynos/falcon-correlate/issues"
 
 [project.optional-dependencies]
 celery = ["celery>=5,<6"]
@@ -244,7 +251,9 @@ source_paths = ["src/falcon_correlate/"]
 # test_public_exports.py also reads docs/users-guide.md to check that Celery
 # root exports are documented. docs/ sits outside source_paths, so copy it
 # unmutated to keep that contract test working in the mutants/ sandbox.
-also_copy = ["examples/", "docs/"]
+# tests/bdd/test_documentation_examples_steps.py runs examples published in
+# README.md and docs/, so the README is copied unmutated as well.
+also_copy = ["examples/", "docs/", "README.md"]
 # tests/test_interrogate_docstring_coverage.py and tests/workflow_contracts/
 # are excluded: they audit repository metadata (interrogate over the source
 # tree, .github/ workflow files) that is either rewritten or absent inside

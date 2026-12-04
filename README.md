@@ -1,65 +1,84 @@
-# falcon-correlate
+# 🔗 falcon-correlate
 
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](
-https://deepwiki.com/leynos/falcon-correlate)
+[![Ask DeepWiki][dw]][deepwiki] [![PyPI Version][pypi]][package]
+
+[dw]: https://deepwiki.com/badge.svg
+[deepwiki]: https://deepwiki.com/leynos/falcon-correlate
+[pypi]: https://img.shields.io/pypi/v/falcon-correlate "PyPI package"
+[package]: https://pypi.org/project/falcon-correlate/
 
 *Give every Falcon request a correlation ID, then keep it through the logs, the
 next HTTP hop, and the task queue.*
 
 `falcon-correlate` is middleware for the
-[Falcon web framework](https://falconframework.org/). It assigns a correlation
-ID to each request, makes that ID available to application code, and helps it
-travel through standard-library logs, outbound `httpx` calls, and Celery tasks.
+[Falcon web framework](https://falconframework.org/). It gives each request a
+correlation ID, hands that ID to your application code, and carries it into
+standard-library logs, outbound `httpx` calls, and Celery tasks.
 
 ______________________________________________________________________
 
 ## Why falcon-correlate?
 
-A single request rarely stays inside one service. It is logged by your Falcon
-app, forwarded to a downstream API, and queued as a background task. Without a
-shared identifier, joining those records into one story is guesswork.
+A single request rarely stays inside one service. Your Falcon app logs it,
+forwards it to a downstream API, and queues a background task for it. Without a
+shared identifier, stitching those records back into one story is guesswork.
 
-- **Trusted IDs, not just generated ones.** An incoming header is accepted only
-  from a trusted source; when a validator is configured, it must also pass that
-  format check. Otherwise the middleware generates a fresh UUIDv7.
-- **Both Falcon flavours.** Synchronous Web Server Gateway Interface (WSGI)
-  apps and Asynchronous Server Gateway Interface (ASGI) apps get the same
-  behaviour from one shared configuration object.
-- **Propagation where you need it.** The middleware, the logging filter, the
+- **Trusted IDs, not just generated ones**: An incoming ID is accepted only
+  from a source you trust, and only if it passes your validator when you set
+  one. Everything else gets a fresh UUIDv7.
+- **Both Falcon flavours**: Web Server Gateway Interface (WSGI) and
+  Asynchronous Server Gateway Interface (ASGI) apps get the same behaviour from
+  one shared configuration object.
+- **Propagation where you need it**: The middleware, the logging filter, the
   `httpx` transports, and the Celery signal handlers all read one request-local
   context variable.
-- **Optional stays optional.** Install only the extra you need; a Falcon-only
+- **Optional stays optional**: Install only the extras you use. A Falcon-only
   application pulls in neither `httpx` nor Celery.
-
-______________________________________________________________________
-
-## Installation
-
-```bash
-pip install falcon-correlate
-```
-
-`falcon-correlate` requires Python 3.12 or later and Falcon 4.3.1 or later.
-
-Two extras enable the propagation helpers:
-
-```bash
-pip install "falcon-correlate[httpx]"    # outbound HTTP propagation
-pip install "falcon-correlate[celery]"   # Celery task propagation
-```
 
 ______________________________________________________________________
 
 ## Quick start
 
-### WSGI application
+### Installation
+
+`falcon-correlate` needs Python 3.12 or newer and Falcon 4.3.1 or newer.
+Install it with pip:
+
+<!-- tested-example: readme-install-pip -->
+
+```bash
+python -m pip install falcon-correlate
+```
+
+Or add it to a [uv](https://docs.astral.sh/uv/) project:
+
+<!-- tested-example: readme-install-uv -->
+
+```bash
+uv add falcon-correlate
+```
+
+Two extras switch on the propagation helpers when you need them:
+
+<!-- tested-example: readme-install-extras -->
+
+```bash
+python -m pip install "falcon-correlate[httpx]"   # outbound HTTP calls
+python -m pip install "falcon-correlate[celery]"  # Celery tasks
+```
+
+### Quick taste
+
+This example builds a tiny Falcon app, then sends it a request through Falcon's
+own test client, so it runs without starting a server:
+
+<!-- tested-example: readme-quick-start -->
 
 ```python
 import falcon
+import falcon.testing
 
 from falcon_correlate import CorrelationIDMiddleware
-
-app = falcon.App(middleware=[CorrelationIDMiddleware()])
 
 
 class HelloResource:
@@ -67,195 +86,116 @@ class HelloResource:
         resp.media = {"correlation_id": req.context.correlation_id}
 
 
+app = falcon.App(middleware=[CorrelationIDMiddleware()])
 app.add_route("/hello", HelloResource())
+
+result = falcon.testing.TestClient(app).simulate_get("/hello")
+assert result.headers["X-Correlation-ID"] == result.json["correlation_id"]
 ```
 
-Every response now echoes the correlation ID in an `X-Correlation-ID` header,
-and the resource reads the same value from `req.context.correlation_id`. The
-[quickstart guide](docs/quickstart.md) builds this app up into a runnable
-example with logging.
+Three things happened there:
 
-### ASGI application
+1. The request carried no trusted ID, so the middleware generated one.
+2. The resource read that ID from `req.context.correlation_id`.
+3. The response echoed the same ID in its `X-Correlation-ID` header.
 
-```python
-import falcon.asgi
+Running an ASGI app? Use `falcon.asgi.App` and `CorrelationIDMiddlewareASGI`,
+and make each responder a coroutine (`async def on_get`). The user's guide has
+a [complete ASGI example][guide-asgi].
 
-from falcon_correlate import CorrelationIDMiddlewareASGI
+### Where next?
 
-app = falcon.asgi.App(middleware=[CorrelationIDMiddlewareASGI()])
-```
-
-The ASGI middleware exposes the same hooks as coroutines. Correlation IDs stay
-request-local, so concurrent requests never observe each other's values.
-
-### Configuration
-
-Pass a `CorrelationIDConfig` when the defaults are not enough, or supply the
-same settings as keyword arguments to either middleware:
-
-```python
-from falcon_correlate import CorrelationIDConfig, CorrelationIDMiddleware
-
-config = CorrelationIDConfig(
-    header_name="X-Correlation-ID",
-    trusted_sources=["127.0.0.1", "10.0.0.0/8"],
-    echo_header_in_response=True,
-)
-middleware = CorrelationIDMiddleware(config=config)
-```
-
-`trusted_sources` accepts individual Internet Protocol (IP) addresses and
-Classless Inter-Domain Routing (CIDR) ranges alike. The
-[user's guide](docs/users-guide.md) documents every option, including custom
-`generator` and `validator` callables.
+- **New to falcon-correlate?** The [quickstart][quickstart] serves this app
+  with a real server and adds correlation IDs to your log lines.
+- **Wiring up a real service?** The [user's guide][guide] walks through each
+  task in turn: trusting upstream IDs, logging, outbound HTTP, Celery, and
+  metrics.
+- **Upgrading from 0.1.0?** The [0.2.0 migration guide][migration] lists the
+  two breaking changes first, each with its fix.
 
 ______________________________________________________________________
 
-## Logging
+## Features
 
-`ContextualLogFilter` copies the active correlation ID, and the user ID when
-`user_id_var` is set, onto every log record. `ContextualLogFormatter` with
-`RECOMMENDED_LOG_FORMAT` renders both fields, escaping control characters so
-metadata cannot forge extra log lines:
-
-```python
-import logging
-
-from falcon_correlate import (
-    RECOMMENDED_LOG_FORMAT,
-    ContextualLogFilter,
-    ContextualLogFormatter,
-)
-
-logger = logging.getLogger(__name__)
-logger.setLevel(logging.INFO)
-
-handler = logging.StreamHandler()
-handler.setFormatter(ContextualLogFormatter(RECOMMENDED_LOG_FORMAT))
-handler.addFilter(ContextualLogFilter())
-logger.addHandler(handler)
-
-logger.info("handled request")  # the line carries the active correlation ID
-```
-
-A field with no value in context renders as `-`. The user's guide also covers
-`dictConfig` wiring, the safe plaintext rendering rules, and a structlog
-processor pattern.
+- **Trusted-source checks** – Accept incoming IDs only from listed IP addresses
+  or Classless Inter-Domain Routing (CIDR) ranges
+  ([accept IDs from upstream services][guide-trust]).
+- **Validation and generation** – Check incoming IDs with the built-in UUID
+  validator or your own, and generate new IDs your way
+  ([validate incoming IDs][guide-validate]).
+- **Request-local access** – Read the ID from `req.context` or from a context
+  variable anywhere in the call stack ([read the correlation ID][guide-read]).
+- **Safe log lines** – A logging filter adds correlation and user IDs to every
+  record, and a formatter escapes control characters so a crafted ID cannot
+  forge extra log lines ([add IDs to log records][guide-logging]).
+- **structlog recipe** – A small processor brings the same fields into
+  structured logs ([use structlog][guide-structlog]).
+- **Outbound HTTP** – `httpx` transports and wrapper functions forward the ID
+  to downstream services ([propagate IDs over HTTP][guide-httpx]).
+- **Celery tasks** – Publishers copy the ID into task messages, and workers
+  restore it for the task body ([propagate IDs through Celery][guide-celery]).
+- **Metrics hook** – One bounded, low-cardinality event per request tells you
+  how often IDs are accepted, rejected, or generated
+  ([record selection metrics][guide-metrics]).
 
 ______________________________________________________________________
 
-## Outbound HTTP calls
+## Status
 
-Install the extra where requests are made:
-
-```bash
-pip install "falcon-correlate[httpx]"
-```
-
-`request_with_correlation_id` is a drop-in replacement for `httpx.request` that
-adds the correlation header while a request context is active:
-
-```python
-from falcon_correlate import request_with_correlation_id
-
-response = request_with_correlation_id("GET", "https://api.example.com/data")
-```
-
-`async_request_with_correlation_id` is the async counterpart. For shared
-clients, wrap the transport instead, so every request is annotated
-automatically:
-
-```python
-import httpx
-
-from falcon_correlate import CorrelationIDTransport
-
-base_transport = httpx.HTTPTransport()
-
-with httpx.Client(transport=CorrelationIDTransport(base_transport)) as client:
-    response = client.get("https://api.example.com/data")
-```
-
-`AsyncCorrelationIDTransport` does the same for `httpx.AsyncClient`. A
-correlation header that the caller sets explicitly is always preserved.
-
-______________________________________________________________________
-
-## Celery tasks
-
-Install the extra in every process that publishes or executes tasks:
-
-```bash
-pip install "falcon-correlate[celery]"
-```
-
-The `celery` extra installs Celery itself, not a broker transport. Install the
-transport package for the broker you use alongside it; the example below
-publishes to Redis, which needs `pip install "celery[redis]"`.
-
-Register the signal handlers when the Celery application is created:
-
-```python
-from celery import Celery
-
-from falcon_correlate import configure_celery_correlation
-
-celery_app = configure_celery_correlation(
-    Celery("myapp", broker="redis://localhost:6379/0"),
-)
-```
-
-Publishing a task during a request copies the correlation ID into the task
-message's `correlation_id`, and the worker restores it for the lifetime of the
-task body. When the publishing application uses the `rpc://` result backend,
-the handler instead leaves Celery's task-ID `correlation_id` in place,
-preserving Celery's result retrieval contract:
-
-```python
-from falcon_correlate import correlation_id_var
-
-
-@celery_app.task
-def send_invoice_email(user_id: str) -> None:
-    correlation_id = correlation_id_var.get()
-    # log, call downstream services, or forward the task on
-```
-
-Importing `falcon_correlate` neither imports Celery nor registers the handlers.
-Call `configure_celery_correlation(app)` in each publisher and worker process
-to activate propagation. The worker context is reset after each task, so the
-next task never inherits a stale ID.
-
-For custom signal wiring, see the
-[advanced direct worker lifecycle helpers](docs/users-guide.md#advanced-direct-worker-lifecycle-helpers)
-in the user's guide.
+Version 0.2.0 is the first release published to PyPI. Every example in this
+README, the user's guide, and the migration guide is run by the test suite. The
+project is still alpha: the public API may change before a stable 1.0 release,
+so pin the version you depend on and read the [changelog][changelog] when you
+upgrade.
 
 ______________________________________________________________________
 
 ## Learn more
 
-- [Quickstart guide](docs/quickstart.md) — the tested path from an empty
-  project to a Falcon WSGI app with correlation headers and logging.
-- [User's guide](docs/users-guide.md) — the full configuration reference and
-  the integration details for logging, structlog, `httpx`, and Celery.
-- [Developer's guide](docs/developers-guide.md) — build, test, and release
-  workflows for contributors.
-- [Design document](docs/falcon-correlation-id-middleware-design.md) — the
-  architecture and rationale behind the middleware.
-- [Documentation contents](docs/contents.md) — the index of all project
-  documentation.
+- [Quickstart][quickstart] — from an empty project to a served app with
+  correlation headers and logging
+- [User's guide][guide] — every feature, task by task, with tested examples
+- [0.2.0 migration guide][migration] — upgrading from 0.1.0
+- [Changelog][changelog] — what changed in each release
+- [Roadmap][roadmap] — planned features and progress
+- [Developer's guide][developers] — building, testing, and releasing the
+  project
+- [Design document][design] — the architecture and the reasoning behind it
 
 ______________________________________________________________________
 
 ## Licence
 
-`falcon-correlate` is released under the ISC licence — see [licence](LICENSE)
-for the full text.
+ISC — see [LICENSE][licence] for details.
 
 ______________________________________________________________________
 
 ## Contributing
 
-Contributions are welcome. [AGENTS.md](AGENTS.md) describes the working
-conventions, and the [developer's guide](docs/developers-guide.md) covers the
-commit gates that every change must pass.
+Contributions are welcome! Start with the [developer's guide][developers] for
+how to build and test the project; automated contributors should also follow
+[AGENTS.md][agents].
+
+falcon-correlate is made by [df12 Productions](https://df12.studio/).
+
+<!-- This README is also the PyPI project description, where relative links do
+not resolve, so every link to a repository file is absolute. -->
+
+[quickstart]: https://github.com/leynos/falcon-correlate/blob/main/docs/quickstart.md
+[guide]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md
+[guide-asgi]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#run-under-asgi
+[guide-trust]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#accept-ids-from-upstream-services
+[guide-validate]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#validate-incoming-ids
+[guide-read]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#read-the-correlation-id-in-application-code
+[guide-logging]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#add-ids-to-log-records
+[guide-structlog]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#use-structlog
+[guide-httpx]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#propagate-ids-to-downstream-http-services
+[guide-celery]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#propagate-ids-through-celery
+[guide-metrics]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#record-selection-metrics
+[migration]: https://github.com/leynos/falcon-correlate/blob/main/docs/v0-2-0-migration-guide.md
+[changelog]: https://github.com/leynos/falcon-correlate/blob/main/CHANGELOG.md
+[roadmap]: https://github.com/leynos/falcon-correlate/blob/main/docs/roadmap.md
+[developers]: https://github.com/leynos/falcon-correlate/blob/main/docs/developers-guide.md
+[design]: https://github.com/leynos/falcon-correlate/blob/main/docs/falcon-correlation-id-middleware-design.md
+[licence]: https://github.com/leynos/falcon-correlate/blob/main/LICENSE
+[agents]: https://github.com/leynos/falcon-correlate/blob/main/AGENTS.md

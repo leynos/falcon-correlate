@@ -25,6 +25,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.documentation_examples import DOCUMENTS
+
 PYPROJECT_PATH = Path(__file__).resolve().parents[2] / "pyproject.toml"
 REPOSITORY_ROOT = PYPROJECT_PATH.parent
 CI_WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
@@ -232,6 +234,27 @@ class TestMutmutConfig:
         )
         assert (REPOSITORY_ROOT / "docs" / "users-guide.md").is_file(), (
             "docs/users-guide.md must exist for the Celery export contract"
+        )
+
+    def test_also_copy_mirrors_every_published_document(self) -> None:
+        """The published-example scenarios need each document in the sandbox.
+
+        ``tests/bdd/test_documentation_examples_steps.py`` reads the README and
+        the guides at run time, so the import scan cannot see the dependency.
+        """
+        also_copy = _configured_paths(_mutmut_config(), "also_copy")
+        missing = [
+            document
+            for document in DOCUMENTS
+            if not any(
+                document == entry
+                or (entry.endswith("/") and document.startswith(entry))
+                for entry in also_copy
+            )
+        ]
+        assert not missing, (
+            f"also_copy must mirror {missing} into mutmut's mutants/ sandbox, "
+            "or the published-example scenarios fail with FileNotFoundError"
         )
 
     def test_source_and_copy_paths_exist(self) -> None:

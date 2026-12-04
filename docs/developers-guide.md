@@ -464,9 +464,12 @@ worker dispatch; do not duplicate the matrix in BDD.
 test paths copied into mutmut's `mutants/` sandbox. Every repository package or
 other source-tree resource used by those tests must also be present there,
 either through `source_paths`, the selected test tree, or `also_copy`. The
-quickstart BDD tests import runnable modules from `examples/`, and the public
-Celery export test reads `docs/users-guide.md`; both directories are copied
-unmutated with `also_copy = ["examples/", "docs/"]`.
+quickstart BDD tests import runnable modules from `examples/`, the public
+Celery export test reads `docs/users-guide.md`, and the published-example
+scenarios read `README.md` and the guides. These are copied unmutated with
+`also_copy = ["examples/", "docs/", "README.md"]`. A contract test checks that
+every document in `tests/documentation_examples.py`'s `DOCUMENTS` is covered,
+because run-time file reads are invisible to the import scan.
 
 `tests/workflow_contracts/test_mutmut_config.py` parses imports throughout the
 selected tests and their local support modules. It fails when a repository
@@ -532,6 +535,69 @@ run:
 
 ```bash
 uv run pytest tests/docs/test_quickstart_doc_matches_examples.py -v
+```
+
+### Published examples in the README and guides
+
+`README.md`, `docs/users-guide.md`, and `docs/v0-2-0-migration-guide.md` hold
+their examples inline rather than embedding regions from `examples/`. Every
+fence in those documents is preceded by a
+`<!-- tested-example: <identifier> -->` marker; only blank lines may separate
+the marker from its fence. The shared loader,
+`tests/documentation_examples.py`, reads the published text, so the tests
+exercise exactly what readers see:
+
+- `scan_document(source, text)` enforces the marker contract. It raises
+  `DocumentationExampleError` for a malformed marker or identifier, a marker
+  with anything other than blank lines before its fence, a marked fence without
+  a language, an unterminated fence, or a repeated identifier.
+- `unmarked_fences()` reports every fence without a marker, and
+  `documented_example(identifier)` returns one example with its language, exact
+  body, document, and line.
+- `run_example(example, cwd, prelude="", epilogue="")` runs a Python example
+  in a fresh interpreter under `cwd`. The optional prelude runs first and the
+  optional epilogue runs after the body, both in the same namespace. The suite
+  uses the epilogue to write an end marker after the example's final `assert`,
+  so an example that exits early fails.
+
+`tests/docs/test_documentation_examples.py` applies these rules to the three
+documents:
+
+- Every fence must be marked.
+- Every Python example must end with a module-level `assert` that checks its
+  documented outcome; an `assert` nested in a function, class, or branch might
+  never run, so it does not count. The suite appends a marker after that final
+  `assert` and fails an example that exits before printing it. The suite runs
+  each one, as published, in a fresh interpreter whose working directory is an
+  empty temporary directory, and fails if it exits non-zero.
+- To show what an example prints, add a `text` or `plaintext` fence marked
+  `<id>-output`. Its body must equal the standard output of example `<id>`, so
+  write such examples with deterministic output: fixed IDs, and fixed
+  timestamps rendered in UTC.
+- A `bash` or `shell` fence may contain only `python -m pip install` or
+  `uv add` commands. Each requirement must be this project, with extras that
+  `pyproject.toml` declares, or a listed peer such as `celery[redis]`. The
+  `readme-install-pip` and `guide-install-pip` fences must be identical, as
+  must the two `uv add` fences, and `migration-install` must pin the version in
+  `pyproject.toml`.
+- Any other fence language fails the suite until a check covers it.
+- Every name in `falcon_correlate.__all__` must appear in the user's guide.
+
+Examples that send HTTP requests to placeholder hosts are listed in
+`OFFLINE_HTTP_EXAMPLES`. They run with HTTPX's default transports replaced by
+an in-process echo transport, so the published text runs verbatim without
+network access. Celery examples use the `memory://` broker and Celery's
+in-process test worker, so they need no external services either.
+
+`tests/docs/test_documentation_examples_loader.py` pins the loader's rules with
+named cases, `tests/property/test_documentation_examples_loader.py` states the
+fence-closing, blank-line, and body-preservation rules as Hypothesis
+properties, and `tests/bdd/documentation_examples.feature` states the
+newcomer's path as behavioural scenarios. Run the published-example checks on
+their own with:
+
+```bash
+uv run pytest tests/docs tests/bdd/test_documentation_examples_steps.py -v
 ```
 
 ## Workflow pins and Dependabot
@@ -1237,6 +1303,7 @@ matching version pins and runs the same `make lint` entry point.
 | ------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
 | `UV`                           | First `uv` on `PATH`, falling back to `$(HOME)/.local/bin/uv`                        | Selects the `uv` launcher used by Python tool commands.      |
 | `UV_ENV`                       | `UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools`                                       | Keeps project-local `uv` cache and tool directories.         |
+| `GIT_SOURCE_ENV`               | `GIT_CONFIG_COUNT=0 GIT_EXEC_PATH= PATH='/usr/bin:/bin:$(PATH)'`                     | Isolates Git-sourced tools from session Git settings.        |
 | `RUFF_VERSION`                 | `0.16.4`                                                                             | Pins the Ruff formatter and lint command.                    |
 | `RUFF`                         | `$(UV_ENV) $(UV) run --with ruff==$(RUFF_VERSION) ruff`                              | Provides the pinned Ruff command.                            |
 | `TY_VERSION`                   | `0.0.74`                                                                             | Pins the Ty type-checking command.                           |
@@ -1292,6 +1359,28 @@ Do not change the runtime, Pylint, or Astroid pins casually; review them as a
 tooling change. Update the `df12-python-lints` dependency and
 `DF12_PYTHON_LINTS_REF` together so the plug-in and `ambrleaks` keep the same
 rule implementation.
+
+### Git-sourced tool environment
+
+`CV005_CONTRACTS`, `TYPOS_CONFIG_BUILDER` and `DF12_PYLINT_TOOL` install their
+tools from public Git sources, so each command starts with `GIT_SOURCE_ENV`.
+That prefix sets `GIT_CONFIG_COUNT=0` and clears `GIT_EXEC_PATH`, so session
+Git rewrites and transport helpers cannot redirect the fetch. It also puts
+`/usr/bin:/bin` before the inherited `PATH`, so the system `git` runs.
+
+The inherited `PATH` is single-quoted. On WSL it can contain an entry such as
+`/mnt/c/Program Files (x86)/...`, and unquoted parentheses would end the shell
+command line with a syntax error before the tool starts. Keep the quotes, and
+start every new Git-sourced tool command with `$(GIT_SOURCE_ENV)`.
+
+`tests/test_git_source_env_contract.py` owns this contract. It runs the
+assignment through `make` and the shell under a `PATH` that contains
+parentheses, and asks Make to expand each Git-sourced command to check its
+prefix. Run it on its own with:
+
+```bash
+uv run pytest tests/test_git_source_env_contract.py
+```
 
 ## Episodic lint policy
 

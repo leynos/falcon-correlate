@@ -14,7 +14,9 @@ TOOLS = $(MDLINT) uv
 VENV_TOOLS = pytest
 UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
 # Ignore session Git rewrites and transport helpers for public Git sources.
-GIT_SOURCE_ENV = GIT_CONFIG_COUNT=0 GIT_EXEC_PATH= PATH=/usr/bin:/bin:$(PATH)
+# Quote PATH: an inherited entry such as `Program Files (x86)` on WSL would
+# otherwise break the shell command line.
+GIT_SOURCE_ENV = GIT_CONFIG_COUNT=0 GIT_EXEC_PATH= PATH='/usr/bin:/bin:$(PATH)'
 MUTMUT_VERSION ?= 3.6.0
 
 # The CV-005 CodeScene contracts live in shared-actions and run from a full
