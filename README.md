@@ -99,8 +99,9 @@ Three things happened there:
 2. The resource read that ID from `req.context.correlation_id`.
 3. The response echoed the same ID in its `X-Correlation-ID` header.
 
-Running an ASGI app? Swap in `falcon.asgi.App` and
-`CorrelationIDMiddlewareASGI`; everything else stays the same.
+Running an ASGI app? Use `falcon.asgi.App` and `CorrelationIDMiddlewareASGI`,
+and make each responder a coroutine (`async def on_get`). The user's guide has
+a [complete ASGI example][guide-asgi].
 
 ### Where next?
 
@@ -182,6 +183,7 @@ not resolve, so every link to a repository file is absolute. -->
 
 [quickstart]: https://github.com/leynos/falcon-correlate/blob/main/docs/quickstart.md
 [guide]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md
+[guide-asgi]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#run-under-asgi
 [guide-trust]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#accept-ids-from-upstream-services
 [guide-validate]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#validate-incoming-ids
 [guide-read]: https://github.com/leynos/falcon-correlate/blob/main/docs/users-guide.md#read-the-correlation-id-in-application-code

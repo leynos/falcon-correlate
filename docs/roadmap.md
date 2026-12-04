@@ -231,10 +231,10 @@ Complete documentation, examples, and prepare for initial release.
   - [x] Rebase the completed work onto the three-tier linting baseline from
         `origin/main`, keeping Interrogate and `syrupy` in the dev dependency
         set and resolving the hosted `ty 0.0.53` `ContextVar.reset` diagnostic.
-- [ ] 6.2.2. Write advanced usage guide
-  - [ ] Document trusted source configuration.
-  - [ ] Document custom generator and validator usage.
-  - [ ] Document httpx and Celery integration.
+- [x] 6.2.2. Write advanced usage guide
+  - [x] Document trusted source configuration.
+  - [x] Document custom generator and validator usage.
+  - [x] Document httpx and Celery integration.
 - [ ] 6.2.3. Create example applications
   - [ ] Create a broader Falcon WSGI example under `examples/wsgi/`, building
         on patterns from the quickstart example where useful.
@@ -246,8 +246,8 @@ Complete documentation, examples, and prepare for initial release.
 
 ### 6.3. Release preparation
 
-- [ ] 6.3.1. Prepare package for PyPI
-  - [ ] Finalize `pyproject.toml` metadata.
+- [x] 6.3.1. Prepare package for PyPI
+  - [x] Finalize `pyproject.toml` metadata.
   - [x] Add LICENSE file.
   - [x] Add CHANGELOG.md.
   - [x] Configure build and publish workflow.

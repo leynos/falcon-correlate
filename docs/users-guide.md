@@ -14,10 +14,13 @@ and return to later sections as each need arises. The
 serves the app with a real server. Readers upgrading from 0.1.0 should start
 with the [0.2.0 migration guide](v0-2-0-migration-guide.md).
 
-Every Python example in this guide is complete and self-contained, and the test
-suite runs each one exactly as published. Each example ends with an `assert`
-that states its outcome, so it can be copied into a file and run to confirm the
-behaviour on any supported platform.
+Every Python example in this guide is complete, and the test suite runs each
+one exactly as published. Each example ends with an `assert` that states its
+outcome, so it can be copied into a file and run to confirm the behaviour on
+any supported platform. The one exception to self-containment is the outbound
+`httpx` examples: they call a placeholder service at `inventory.example.com`,
+so running them needs a reachable service at that address. The test suite
+supplies an in-process stand-in.
 
 ## Install the package
 
@@ -307,8 +310,10 @@ When an ID fails validation, the middleware generates a new one and logs
 `falcon_correlate.middleware` logger. If the validator itself raises, the
 middleware also logs
 `Validator raised an exception for correlation ID, treating as invalid` at
-`WARNING`, with the traceback, and carries on with a new ID. Neither record
-includes the rejected value.
+`WARNING`, with the traceback, and carries on with a new ID. Neither message
+includes the rejected value. The attached traceback does include the
+validator's exception message, so a validator should not put the value it
+rejects into the exceptions it raises.
 
 Without a validator, the middleware accepts any non-blank ID from a trusted
 source.
@@ -936,6 +941,12 @@ Without `httpx`, importing `falcon_correlate` still works; calling a wrapper or
 creating a transport raises
 `ImportError: httpx is required to use falcon_correlate.httpx`.
 
+The examples in this section send requests to `https://inventory.example.com`,
+a placeholder for a downstream service. To run one, point the URL at a
+reachable service, or give the client an offline `httpx.MockTransport`, as the
+`header_name` example under
+[Wrap a shared client's transport](#wrap-a-shared-clients-transport) does.
+
 ### Wrap a shared client's transport
 
 For an `httpx.Client` that the application reuses, wrap its transport in
@@ -1399,7 +1410,10 @@ becoming an attack surface or a privacy leak:
 
 - Incoming IDs are accepted only from configured trusted sources. By default,
   none are trusted.
-- Rejected IDs are never logged. Diagnostics name the header, not the value.
+- The library never writes a rejected ID into its own log messages.
+  Diagnostics name the header, not the value. The one route by which a value
+  can reach the logs is a custom validator that raises an exception containing
+  it, because the warning carries the traceback.
 - Metrics events contain bounded labels only: no IDs and no client addresses.
 - Celery configuration records contain status fields only: no app details,
   backend URIs, credentials, payloads, or IDs.
