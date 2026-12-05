@@ -1050,6 +1050,15 @@ date, and review the complete release entry. Push a `v`-prefixed tag whose
 version matches the project version exactly; for the first release, use
 `v0.2.0`.
 
+PyPI validates the metadata only at upload, after the build, attestation, and
+draft release have run, and `uv_build` does not check classifiers. A classifier
+outside the official Trove list therefore fails the `publish-pypi` job with
+`400 Bad Request`, as the first `v0.2.0` run did with `Framework :: Falcon`.
+`tests/workflow_contracts/test_package_metadata.py` checks every
+`[project].classifiers` entry against the `trove-classifiers` development
+dependency, so `make test` catches an invalid or deprecated classifier before a
+tag is pushed.
+
 The workflow checks the tag and builds in parallel. The version check reports
 whether the version is a pre-release. The build uses `uv build --out-dir dist`
 to produce the sdist first and then a wheel from that sdist. CI applies the
