@@ -273,11 +273,14 @@ def test_dist_command_searches_directories_recursively(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A directory is searched for every wheel and sdist beneath it."""
+    # Only the nested artefact is invalid, so a non-recursive search passes.
     nested = tmp_path / NESTED_ARTEFACT_DIRECTORY
     nested.mkdir()
-    _wheel(nested, VALID)
-    _sdist(tmp_path, [FALCON])
-    err = _dist_failure(capsys, tmp_path, "pkg-0.1.tar.gz")
+    _wheel(tmp_path, VALID)
+    _sdist(nested, [FALCON])
+    err = _dist_failure(
+        capsys, tmp_path, f"pkg-0.1.tar.gz: unknown classifier '{FALCON}'"
+    )
     assert "py3-none-any.whl" not in err, "the valid wheel must not be reported"
 
 
