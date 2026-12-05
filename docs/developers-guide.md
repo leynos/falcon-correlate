@@ -1054,10 +1054,32 @@ PyPI validates the metadata only at upload, after the build, attestation, and
 draft release have run, and `uv_build` does not check classifiers. A classifier
 outside the official Trove list therefore fails the `publish-pypi` job with
 `400 Bad Request`, as the first `v0.2.0` run did with `Framework :: Falcon`.
-`tests/workflow_contracts/test_package_metadata.py` checks every
-`[project].classifiers` entry against the `trove-classifiers` development
-dependency, so `make test` catches an invalid or deprecated classifier before a
-tag is pushed.
+`scripts/check_package_metadata.py` catches this earlier. It mirrors the design
+of leynos/agent-template-python#140 and checks classifiers against the
+`trove-classifiers` vocabulary that `uv.lock` pins, so it needs no network
+access or credentials. It reports unknown classifiers, deprecated classifiers
+(naming the replacement), and duplicates. It has two commands:
+
+- `source` checks `[project].classifiers` in `pyproject.toml`. An empty or
+  omitted list passes, and classifiers listed in `[project].dynamic` are
+  skipped with a notice because only the built artefacts can be checked.
+- `dist PATH...` reads the `*.dist-info/METADATA` of each wheel and the
+  `PKG-INFO` of each sdist in memory, searching directories recursively. It
+  fails if nothing is found or an archive lacks its metadata file.
+
+Two make targets wrap them: `make check-metadata` runs `source` and is a
+prerequisite of `make lint`, and `make check-dist-metadata` runs `dist` over
+`DIST_DIR` (default `dist`, as `make build-release` fills). The composite action
+`.github/actions/pure-python-wheel` runs
+`uv run --only-group dev python scripts/check_package_metadata.py dist dist`
+between building and uploading the distributions. CI's `build` job uses that
+action on every pull request, and the release workflow's `pure-wheel` job uses
+it before `attest`, `draft-release`, and `publish-pypi`, so an invalid
+classifier fails the pull request and the release before any publish step.
+`tests/workflow_contracts/test_package_metadata.py` tests the script, and
+`tests/test_makefile_metadata_contract.py` and
+`tests/workflow_contracts/test_ci_wheel_build.py` pin the targets and the step
+order.
 
 The workflow checks the tag and builds in parallel. The version check reports
 whether the version is a pre-release. The build uses `uv build --out-dir dist`
@@ -1179,6 +1201,8 @@ $(MAKE) --no-print-directory df12-pylint
 $(AMBRLEAKS) tests
 $(SKYLOS) check --repository .
 ```
+
+Its prerequisites `yamllint`, `actionlint`, and `check-metadata` run first.
 
 Continuous Integration runs the same `make lint` target, then the shared-actions
 `df12-skylos` action. `$(SKYLOS)` runs the installed `df12-skylos` command
@@ -1339,6 +1363,7 @@ matching version pins and runs the same `make lint` entry point.
 | `INTERROGATE_TARGETS`          | `src tests examples scripts show_path_sim.py testdata`                               | Defines repo-root-relative Interrogate targets.              |
 | `DF12_GATES_SHA`               | `56ad71721c3f1f2164ec84b69150582488f1a927`                                           | Pins the df12-python-lints commit providing the Skylos gate. |
 | `SKYLOS`                       | `$(UV_ENV) $(UV) tool run --python 3.14 --from 'df12-python-lints[skylos] @ ...'`    | Runs `df12-skylos` under its Python 3.14 AST runtime.        |
+| `DIST_DIR`                     | `dist`                                                                               | Selects the artefacts `make check-dist-metadata` checks.     |
 | `MUTMUT_VERSION`               | `3.6.0`                                                                              | Pins the focused mutation sandbox command.                   |
 | `MBAKE_VERSION`                | `1.4.6`                                                                              | Pins the Makefile parser used by the workflow contract gate. |
 | `TYPOS_CONFIG_BUILDER_VERSION` | `v0.1.3`                                                                             | Pins the spelling policy generator.                          |
