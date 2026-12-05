@@ -9,7 +9,6 @@ authors = [{ name = "Leynos", email = "leynos@users.noreply.github.com" }]
 keywords = ["correlation-id", "falcon", "logging", "middleware", "tracing"]
 classifiers = [
     "Development Status :: 3 - Alpha",
-    "Framework :: Falcon",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
@@ -55,6 +54,7 @@ dev = [
     "interrogate>=1.7,<2",
     "syrupy>=5,<7",
     "pathspec==1.1.1",
+    "trove-classifiers>=2025.1,<2027",
 ]
 
 [tool.ruff]
