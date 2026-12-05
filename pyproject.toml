@@ -55,6 +55,7 @@ dev = [
     "syrupy>=5,<7",
     "pathspec==1.1.1",
     "trove-classifiers>=2025.1,<2027",
+    "cyclopts>=4.25,<5",
 ]
 
 [tool.ruff]
