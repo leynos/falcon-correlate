@@ -222,6 +222,33 @@ def test_dist_command_rejects_invalid_metadata(
     assert FALCON in err, "diagnostic must name the classifier"
 
 
+# A valid classifier folded across two header lines, as RFC 5322 allows.
+FOLDED_VALID = "Programming Language ::\n Python :: 3"
+
+
+@pytest.mark.parametrize("kind", ["wheel", "sdist"])
+def test_dist_command_unfolds_folded_classifier_headers(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
+) -> None:
+    """Folded headers are unfolded before the vocabulary and duplicate checks."""
+    valid_dir, invalid_dir = tmp_path / "valid", tmp_path / "invalid"
+    valid_dir.mkdir()
+    invalid_dir.mkdir()
+    valid = BUILDERS[kind](valid_dir, [FOLDED_VALID])
+    code, _, err = _run(capsys, "dist", str(valid))
+    assert code == 0, f"a folded valid classifier must pass: {err}"
+
+    invalid = BUILDERS[kind](
+        invalid_dir, [FOLDED_VALID, VALID[0], "Framework ::\n Falcon"]
+    )
+    err = _dist_failure(capsys, invalid, f"unknown classifier '{FALCON}'")
+    assert f"duplicate classifier '{VALID[0]}'" in err, (
+        f"a folded duplicate must be reported: {err}"
+    )
+
+
 def _dist_failure(
     capsys: pytest.CaptureFixture[str], target: Path, message: str
 ) -> str:
