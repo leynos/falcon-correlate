@@ -19,32 +19,30 @@ _UV_RUN: typ.Final = ("$(UV_ENV)", "$(UV)", "run", "python", _SCRIPT)
 
 def test_check_metadata_validates_the_source_in_the_dev_environment() -> None:
     """`check-metadata` runs the source check after syncing the dev group."""
-    assert _rule_prerequisites("check-metadata") == ("build",), (
-        "check-metadata must sync the locked dev environment first"
-    )
-    assert _recipe_tokens("check-metadata") == ((*_UV_RUN, "source"),), (
-        "check-metadata must run the script's source command through uv"
-    )
+    sync_message = "check-metadata must sync the locked dev environment first"
+    assert _rule_prerequisites("check-metadata") == ("build",), sync_message
+    run_message = "check-metadata must run the script's source command through uv"
+    assert _recipe_tokens("check-metadata") == ((*_UV_RUN, "source"),), run_message
 
 
 def test_check_dist_metadata_validates_the_built_artefacts() -> None:
     """`check-dist-metadata` runs the dist check on the configurable DIST_DIR."""
-    assert _rule_prerequisites("check-dist-metadata") == ("build",), (
-        "check-dist-metadata must sync the locked dev environment first"
-    )
-    assert _recipe_tokens("check-dist-metadata") == (
-        (*_UV_RUN, "dist", "$(DIST_DIR)"),
-    ), "check-dist-metadata must run the script's dist command on DIST_DIR"
-    assert _variable_tokens("DIST_DIR") == ("dist",), (
-        "DIST_DIR must default to the directory that `make build-release` fills"
-    )
+    sync_message = "check-dist-metadata must sync the locked dev environment first"
+    assert _rule_prerequisites("check-dist-metadata") == ("build",), sync_message
+    expected = ((*_UV_RUN, "dist", "$(DIST_DIR)"),)
+    run_message = "check-dist-metadata must run the script's dist command on DIST_DIR"
+    assert _recipe_tokens("check-dist-metadata") == expected, run_message
+    quoted = f'{_SCRIPT} dist "$(DIST_DIR)"'
+    quote_message = "DIST_DIR must stay one argument even if it contains spaces"
+    assert quoted in _MAKEFILE.read_text(encoding="utf-8"), quote_message
+    default_message = "DIST_DIR must default to the directory build-release fills"
+    assert _variable_tokens("DIST_DIR") == ("dist",), default_message
 
 
 def test_lint_depends_on_check_metadata() -> None:
     """A classifier PyPI would reject must fail `make lint`."""
-    assert "check-metadata" in _rule_prerequisites("lint"), (
-        "lint must depend on check-metadata"
-    )
+    message = "lint must depend on check-metadata"
+    assert "check-metadata" in _rule_prerequisites("lint"), message
 
 
 def test_metadata_targets_are_declared_phony() -> None:

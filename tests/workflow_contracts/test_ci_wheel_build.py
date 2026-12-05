@@ -202,13 +202,10 @@ def test_build_action_checks_metadata_between_build_and_upload(
     check = names.index("Check shipped package metadata")
     upload = names.index("Upload sdist and wheel artefact")
 
-    assert build < check < upload, (
-        "the metadata check must run after the build and before the upload"
-    )
-    run = steps[check]["run"]
-    assert (
-        "uv run --only-group dev python scripts/check_package_metadata.py dist" in run
-    ), "the check must read the built artefacts in the locked dev environment"
-    assert steps[check]["env"] == {"OUT_DIR": "dist"}, (
-        "the check must read the directory that the build step fills"
-    )
+    order_message = "the metadata check must run after the build and before upload"
+    assert build < check < upload, order_message
+    command = "uv run --only-group dev python scripts/check_package_metadata.py dist"
+    command_message = "the check must read the built artefacts in the dev environment"
+    assert command in steps[check]["run"], command_message
+    env_message = "the check must read the directory that the build step fills"
+    assert steps[check]["env"] == {"OUT_DIR": "dist"}, env_message
