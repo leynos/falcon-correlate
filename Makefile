@@ -91,7 +91,7 @@ DF12_PYLINT = PYLINTHOME=$(DF12_PYLINT_HOME) $(DF12_PYLINT_TOOL) pylint --jobs=1
 	--enable=$(DF12_PYLINT_MESSAGES),$(PYLINT_ANALYSIS_MESSAGES)
 AMBRLEAKS = $(DF12_PYLINT_TOOL) ambrleaks
 
-.PHONY: help all clean build build-release lint interrogate classic-pylint df12-pylint \
+.PHONY: help all clean build build-release check-metadata check-dist-metadata lint interrogate classic-pylint df12-pylint \
         prepare-pylint-python verify-classic-pylint verify-df12-pylint \
         verify-pylint-toolchains fmt check-fmt doctest \
         markdownlint nixie spelling makeutil skylos skylos-allow test \
@@ -114,6 +114,18 @@ build: uv .venv ## Build virtual-env and install deps
 
 build-release: ## Build artefacts (sdist & wheel)
 	$(UV_ENV) $(UV) build --out-dir dist
+
+# PyPI checks classifiers only at upload, so these targets validate them
+# against the locked `trove-classifiers` vocabulary first. Neither target needs
+# network access or credentials. The design mirrors
+# leynos/agent-template-python#140.
+DIST_DIR ?= dist
+
+check-metadata: build ## Validate declared PyPI classifiers in pyproject.toml
+	$(UV_ENV) $(UV) run python scripts/check_package_metadata.py source
+
+check-dist-metadata: build ## Validate classifiers in built wheels and sdists (DIST_DIR)
+	$(UV_ENV) $(UV) run python scripts/check_package_metadata.py dist $(DIST_DIR)
 
 clean: ## Remove build artefacts
 	rm -rf build dist *.egg-info \
@@ -169,7 +181,7 @@ interrogate: ## Enforce complete Python docstring coverage
 	    exit 1; \
 	  fi
 
-lint: yamllint actionlint ## Run linters
+lint: yamllint actionlint check-metadata ## Run linters
 	$(RUFF) check
 	$(MAKE) --no-print-directory interrogate
 	$(MAKE) --no-print-directory classic-pylint
