@@ -184,6 +184,27 @@ def read_sdist_metadata(path: Path) -> str:
         return (extracted.read() if extracted else b"").decode("utf-8")
 
 
+def _is_distribution(path: Path) -> bool:
+    """Report whether ``path`` is a wheel or source distribution file."""
+    return path.is_file() and path.name.endswith(DISTRIBUTION_SUFFIXES)
+
+
+def _distributions_under(path: Path) -> cabc.Iterator[Path]:
+    """Yield the distributions one path names; raise ``ValueError`` if none can."""
+    if path.is_dir():
+        yield from filter(_is_distribution, path.rglob("*"))
+    elif _is_distribution(path):
+        yield path
+    else:
+        reason = (
+            "not a wheel, source distribution, or directory"
+            if path.exists()
+            else "does not exist"
+        )
+        message = f"{path}: {reason}"
+        raise ValueError(message)
+
+
 def find_distributions(paths: cabc.Iterable[Path]) -> list[Path]:
     """Resolve files and directories into distribution files to check.
 
@@ -206,22 +227,7 @@ def find_distributions(paths: cabc.Iterable[Path]) -> list[Path]:
         If a path is neither a directory nor a wheel or sdist, or nothing is
         found to check.
     """
-    found: set[Path] = set()
-    for path in paths:
-        if path.is_dir():
-            found.update(
-                file
-                for file in path.rglob("*")
-                if file.is_file() and file.name.endswith(DISTRIBUTION_SUFFIXES)
-            )
-        elif path.is_file() and path.name.endswith(DISTRIBUTION_SUFFIXES):
-            found.add(path)
-        elif not path.exists():
-            message = f"{path}: does not exist"
-            raise ValueError(message)
-        else:
-            message = f"{path}: not a wheel, source distribution, or directory"
-            raise ValueError(message)
+    found = {file for path in paths for file in _distributions_under(path)}
     if not found:
         message = "no wheels or source distributions found to check"
         raise ValueError(message)
