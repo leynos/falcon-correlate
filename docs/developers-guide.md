@@ -1040,15 +1040,16 @@ Set the version in `pyproject.toml`, update `CHANGELOG.md` with the release
 date, and review the complete release entry. Push a `v`-prefixed tag whose
 version matches the project version exactly, for example `v0.2.1`.
 
-PyPI validates the metadata only at upload, after the build, attestation, and
-draft release have run, and `uv_build` does not check classifiers. A classifier
-outside the official Trove list therefore fails the `publish-pypi` job with
-`400 Bad Request`, as the first `v0.2.0` run did with `Framework :: Falcon`.
-`scripts/check_package_metadata.py` catches this earlier. It mirrors the design
-of leynos/agent-template-python#140 and checks classifiers against the
-`trove-classifiers` vocabulary that `uv.lock` pins, so it needs no network
-access or credentials. It reports unknown classifiers, deprecated classifiers
-(naming the replacement), and duplicates. It has two commands:
+PyPI validates the metadata only at upload, after the build and attestation
+have run and while the draft release is being prepared, and `uv_build` does not
+check classifiers. A classifier outside the official Trove list therefore fails
+the `publish-pypi` job with `400 Bad Request`, as the first `v0.2.0` run did
+with `Framework :: Falcon`. `scripts/check_package_metadata.py` catches this
+earlier. It mirrors the design of leynos/agent-template-python#140 and checks
+classifiers against the `trove-classifiers` vocabulary that `uv.lock` pins, so
+it needs no network access or credentials. It reports unknown classifiers,
+deprecated classifiers (naming the replacement), and duplicates. It has two
+commands:
 
 - `source` checks `[project].classifiers` in `pyproject.toml`. An empty or
   omitted list passes, and classifiers listed in `[project].dynamic` are
