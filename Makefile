@@ -116,8 +116,9 @@ build-release: ## Build artefacts (sdist & wheel)
 	$(UV_ENV) $(UV) build --out-dir dist
 
 # PyPI checks classifiers only at upload, so these targets validate them
-# against the locked `trove-classifiers` vocabulary first. Neither target needs
-# network access or credentials. The design mirrors
+# against the locked `trove-classifiers` vocabulary first. The check itself is
+# offline and needs no credentials; only the `build` prerequisite may download
+# dev dependencies into a fresh environment. The design mirrors
 # leynos/agent-template-python#140.
 DIST_DIR ?= dist
 
