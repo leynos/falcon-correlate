@@ -145,3 +145,18 @@ in the consequences above. The
 to carry the actual release date, so, before the `v0.2.0` tag, issue
 [#324](https://github.com/leynos/falcon-correlate/issues/324) re-dated it from
 2026-10-26 to 2026-12-05. The decision itself is unchanged.
+
+## Addendum (2026-12-05): classifier check before upload
+
+The first `v0.2.0` run built, attested, and drafted the release, then PyPI
+rejected the upload because `Framework :: Falcon` is not a Trove classifier.
+PyPI validates classifiers only at upload, and `uv_build` does not check them.
+The shared `pure-python-wheel` build action therefore runs
+`scripts/check_package_metadata.py dist` on the sdist and wheel after building
+them and before uploading the artefact. CI's `build` job and the release
+workflow's `pure-wheel` job both use that action, so an invalid classifier now
+fails the pull request, and the release before `attest`, `draft-release`, and
+`publish-pypi`. `make lint` also checks the classifiers declared in
+`pyproject.toml`. The check reads the `trove-classifiers` vocabulary locked in
+`uv.lock`, and mirrors leynos/agent-template-python#140. The verification gates
+above are otherwise unchanged.

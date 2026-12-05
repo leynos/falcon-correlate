@@ -1047,9 +1047,12 @@ the `publish-pypi` job with `400 Bad Request`, as the first `v0.2.0` run did
 with `Framework :: Falcon`. `scripts/check_package_metadata.py` catches this
 earlier. It mirrors the design of leynos/agent-template-python#140 and checks
 classifiers against the `trove-classifiers` vocabulary that `uv.lock` pins, so
-it needs no network access or credentials. It reports unknown classifiers,
-deprecated classifiers (naming the replacement), and duplicates. It has two
-commands:
+it needs no network access or credentials. Its command-line interface uses
+`cyclopts`. Both are bounded `dev`-group dependencies in `pyproject.toml`
+(`trove-classifiers>=2025.1,<2027` and `cyclopts>=4.25,<5`), locked in
+`uv.lock`, and never runtime dependencies of the package. It reports unknown
+classifiers, deprecated classifiers (naming the replacement), and duplicates.
+It has two commands:
 
 - `source` checks `[project].classifiers` in `pyproject.toml`. An empty or
   omitted list passes, and classifiers listed in `[project].dynamic` are
@@ -1067,7 +1070,9 @@ between building and uploading the distributions. CI's `build` job uses that
 action on every pull request, and the release workflow's `pure-wheel` job uses
 it before `attest`, `draft-release`, and `publish-pypi`, so an invalid
 classifier fails the pull request and the release before any publish step.
-`tests/workflow_contracts/test_package_metadata.py` tests the script, and
+`tests/workflow_contracts/test_package_metadata.py` tests the script with named
+examples, `tests/workflow_contracts/test_package_metadata_properties.py` states
+its invariants as Hypothesis properties, and
 `tests/test_makefile_metadata_contract.py` and
 `tests/workflow_contracts/test_ci_wheel_build.py` pin the targets and the step
 order.
