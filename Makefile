@@ -126,7 +126,7 @@ check-metadata: build ## Validate declared PyPI classifiers in pyproject.toml
 	$(UV_ENV) $(UV) run python scripts/check_package_metadata.py source
 
 check-dist-metadata: build ## Validate classifiers in built wheels and sdists (DIST_DIR)
-	$(UV_ENV) $(UV) run python scripts/check_package_metadata.py dist $(DIST_DIR)
+	$(UV_ENV) $(UV) run python scripts/check_package_metadata.py dist "$(DIST_DIR)"
 
 clean: ## Remove build artefacts
 	rm -rf build dist *.egg-info \

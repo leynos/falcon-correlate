@@ -13,6 +13,7 @@ this repository's own ``pyproject.toml`` passes it.
 from __future__ import annotations
 
 import tarfile
+import typing as typ
 import zipfile
 from pathlib import Path
 
@@ -24,6 +25,9 @@ from scripts.check_package_metadata import (
     declared_classifiers,
     find_distributions,
 )
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 VALID = ["Programming Language :: Python :: 3", "Topic :: Software Development"]
 FALCON = "Framework :: Falcon"
@@ -282,6 +286,29 @@ def test_dist_command_fails_when_nothing_is_found(
 ) -> None:
     """An empty directory fails so a missing build cannot pass the gate."""
     _dist_failure(capsys, tmp_path, "no wheels or source distributions")
+
+
+@pytest.mark.parametrize(
+    ("damage", "expected"),
+    [
+        pytest.param(lambda data: data[: len(data) // 2], "EOFError", id="truncated"),
+        pytest.param(
+            lambda data: data[:10] + bytes(len(data) - 10), "error", id="corrupt"
+        ),
+    ],
+)
+def test_dist_command_reports_damaged_sdists(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    damage: cabc.Callable[[bytes], bytes],
+    expected: str,
+) -> None:
+    """A damaged sdist yields a diagnostic naming it, not a traceback."""
+    path = _sdist(tmp_path, VALID)
+    path.write_bytes(damage(path.read_bytes()))
+    err = _dist_failure(capsys, path, "cannot read distribution metadata")
+    assert path.name in err, f"the diagnostic must name {path.name}: {err}"
+    assert expected in err, f"expected {expected!r} in the diagnostic: {err}"
 
 
 def test_dist_command_fails_when_path_is_absent(

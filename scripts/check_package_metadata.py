@@ -20,9 +20,9 @@ is the one in use::
 
 ``source`` reads ``[project].classifiers`` from ``pyproject.toml``. ``dist``
 reads the classifiers a wheel (``*.dist-info/METADATA``) or a source
-distribution (``PKG-INFO``) actually ships, which also covers metadata that a
-build backend supplies dynamically. It is a development tool, not a runtime
-API of the shipped package. The design mirrors leynos/agent-template-python#140.
+distribution (``PKG-INFO``) actually ships, including dynamic metadata. It is a
+development tool, not a runtime API of the shipped package. The design mirrors
+leynos/agent-template-python#140.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ import tarfile
 import tomllib
 import typing as typ
 import zipfile
+import zlib
 from pathlib import Path
 
 import cyclopts
@@ -114,8 +115,7 @@ def metadata_classifiers(metadata_text: str) -> list[str]:
     Returns
     -------
     list[str]
-        Every ``Classifier`` value, in file order. The default parser keeps the
-        line breaks of folded headers, so they are removed here.
+        Every ``Classifier`` value in file order, with folded lines rejoined.
     """
     message = email.parser.HeaderParser().parsestr(metadata_text)
     values = message.get_all("Classifier", [])
@@ -257,6 +257,8 @@ def distribution_problems(path: Path) -> list[str]:
         OSError,
         ValueError,
         KeyError,
+        EOFError,  # A truncated archive.
+        zlib.error,  # Corrupt compressed data.
         zipfile.BadZipFile,
         tarfile.TarError,
     ) as error:
