@@ -136,3 +136,12 @@ retaining the `falcon_correlate` import package. See the
   be established by a source-code change alone.
 - A pending PyPI publisher does not reserve the project name until its first
   trusted publish. Another account could register the name first.
+
+## Addendum (2026-12-05): changelog re-dating
+
+The 0.2.0 changelog entry was not published under the 2026-10-26 date recorded
+in the consequences above. The
+[release guide](../developers-guide.md#publishing-a-release) requires the entry
+to carry the actual release date, so, before the `v0.2.0` tag, issue
+[#324](https://github.com/leynos/falcon-correlate/issues/324) re-dated it from
+2026-10-26 to 2026-12-05. The decision itself is unchanged.
