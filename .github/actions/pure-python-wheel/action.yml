@@ -29,6 +29,15 @@ runs:
       run: |
         set -euo pipefail
         uv build --out-dir "$OUT_DIR"
+    - name: Check shipped package metadata
+      shell: bash
+      env:
+        OUT_DIR: dist
+      # PyPI validates classifiers only at upload; reject bad metadata here,
+      # before CI passes or the release attests, drafts or publishes anything.
+      run: |
+        set -euo pipefail
+        uv run --only-group dev python scripts/check_package_metadata.py dist "$OUT_DIR"
     - name: Upload sdist and wheel artefact
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:

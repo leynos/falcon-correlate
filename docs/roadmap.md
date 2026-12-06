@@ -256,8 +256,8 @@ Complete documentation, examples, and prepare for initial release.
   - [ ] Verify package installs correctly from test PyPI.
   - [ ] Review documentation for completeness.
 - [ ] 6.3.3. Publish initial release
-  - [ ] Tag release version (v0.2.0).
-  - [ ] Publish to PyPI.
+  - [x] Tag release version (v0.2.0).
+  - [x] Publish to PyPI.
   - [ ] Announce release.
 
 ## 7. Future enhancements
