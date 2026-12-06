@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import collections
 import tempfile
+import typing as typ
 from pathlib import Path
 
 import trove_classifiers
@@ -28,6 +29,9 @@ from scripts.check_package_metadata import (
     find_distributions,
     metadata_classifiers,
 )
+
+if typ.TYPE_CHECKING:
+    import random
 
 _VALID = sorted(trove_classifiers.classifiers)
 _DEPRECATED = sorted(trove_classifiers.deprecated_classifiers)
@@ -56,30 +60,41 @@ _DISTRIBUTION_NAMES = st.sampled_from([
 ])
 
 
-def _is_invalid(name: str) -> bool:
-    """Report whether PyPI would reject ``name`` as deprecated or unknown."""
-    return (
-        name in trove_classifiers.deprecated_classifiers
-        or name not in trove_classifiers.classifiers
-    )
+def _expected_diagnostics(names: list[str]) -> collections.Counter[str]:
+    """Return the diagnostic prefix expected for each name and category."""
+    counts = collections.Counter(names)
+    expected: collections.Counter[str] = collections.Counter()
+    for name, count in counts.items():
+        if count > 1:
+            expected[f"duplicate classifier {name!r}"] += 1
+        if name in trove_classifiers.deprecated_classifiers:
+            expected[f"deprecated classifier {name!r}"] += 1
+        elif name not in trove_classifiers.classifiers:
+            expected[f"unknown classifier {name!r}"] += 1
+    return expected
 
 
 @given(st.lists(_CLASSIFIER, max_size=12))
 def test_classifier_problems_reports_each_bad_name_once(names: list[str]) -> None:
-    """One diagnostic per duplicated name and per deprecated or unknown name."""
-    counts = collections.Counter(names)
-    duplicates = {name for name, count in counts.items() if count > 1}
-    invalid = {name for name in counts if _is_invalid(name)}
+    """Exactly one diagnostic per category that applies to each distinct name.
+
+    A duplicated deprecated or unknown name therefore yields two diagnostics:
+    one for the duplicate and one for the vocabulary problem.
+    """
+    expected = _expected_diagnostics(names)
     problems = classifier_problems(names)
 
-    expected_count = len(duplicates) + len(invalid)
-    count_message = f"expected {expected_count} diagnostics, got {problems}"
-    assert len(problems) == expected_count, count_message
-    silence_message = "diagnostics must be absent exactly when all are valid"
-    assert (not problems) == (not duplicates and not invalid), silence_message
-    for name in duplicates | invalid:
-        reported = [problem for problem in problems if repr(name) in problem]
-        assert reported, f"{name!r} must appear in a diagnostic: {problems}"
+    # A key matches only when followed by its separator, so ``'a'`` never
+    # matches a diagnostic about ``'a b'``.
+    reported = collections.Counter(
+        key
+        for key in expected
+        for problem in problems
+        if problem.startswith(key) and problem[len(key) : len(key) + 1] in {" ", ";"}
+    )
+    message = f"expected {dict(expected)}, got {problems}"
+    assert len(problems) == sum(expected.values()), message
+    assert reported == expected, message
 
 
 @given(
@@ -108,21 +123,29 @@ def test_metadata_classifiers_returns_header_values_in_order(
     names=st.sets(_DISTRIBUTION_NAMES, min_size=1),
     repeats=st.integers(min_value=1, max_value=3),
     include_directory=st.booleans(),
+    shuffler=st.randoms(use_true_random=False),
 )
 def test_find_distributions_is_sorted_and_unique(
-    names: set[str], repeats: int, *, include_directory: bool
+    names: set[str],
+    repeats: int,
+    *,
+    include_directory: bool,
+    shuffler: random.Random,
 ) -> None:
-    """Repeated files and directories yield each distribution once, sorted."""
+    """Repeated files and directories, in any order, yield each file once, sorted."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         files = []
-        for name in sorted(names):
+        for name in names:
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"")
             files.append(path)
         arguments = files * repeats + ([root] * repeats if include_directory else [])
+        # Unsorted input, so first-seen de-duplication alone cannot pass.
+        shuffler.shuffle(arguments)
 
         found = find_distributions(arguments)
 
-        assert found == sorted(set(files)), f"expected {sorted(files)}, got {found}"
+        expected = sorted(set(files))
+        assert found == expected, f"expected {expected}, got {found}"
