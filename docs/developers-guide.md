@@ -24,7 +24,8 @@ The Python lint target runs six checks in this order:
   `$(DF12_PYLINT)` on CPython 3.14 with its explicit message list and the same
   Pylint/Astroid pins. Its GitHub repository is owned by the df12 Productions
   organization, which also owns `falcon-correlate`; the source is pinned to
-  release `v0.3.0` by `DF12_PYTHON_LINTS_REF`.
+  commit `390ab091` by `DF12_PYTHON_LINTS_REF`. That commit stops `--jobs` from
+  repeating each message once per worker, so both passes use `--jobs=0`.
 - **Check 5: Ambrleaks.** `$(AMBRLEAKS) tests` checks the Syrupy snapshots for
   leaked test state under CPython 3.14.
 - **Check 6: Skylos.** Skylos runs as a blocking dead-code gate over production
@@ -1306,40 +1307,40 @@ Run `make markdownlint` for the combined Markdown and spelling gate, and
 The lint target is configured by these Makefile variables. The CI workflow sets
 matching version pins and runs the same `make lint` entry point.
 
-| Variable                       | Default                                                                              | Purpose                                                      |
-| ------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| `UV`                           | First `uv` on `PATH`, falling back to `$(HOME)/.local/bin/uv`                        | Selects the `uv` launcher used by Python tool commands.      |
-| `UV_ENV`                       | `UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools`                                       | Keeps project-local `uv` cache and tool directories.         |
-| `GIT_SOURCE_ENV`               | `GIT_CONFIG_COUNT=0 GIT_EXEC_PATH= PATH='/usr/bin:/bin:$(PATH)'`                     | Isolates Git-sourced tools from session Git settings.        |
-| `RUFF_VERSION`                 | `0.16.4`                                                                             | Pins the Ruff formatter and lint command.                    |
-| `RUFF`                         | `$(UV_ENV) $(UV) run --with ruff==$(RUFF_VERSION) ruff`                              | Provides the pinned Ruff command.                            |
-| `TY_VERSION`                   | `0.0.74`                                                                             | Pins the Ty type-checking command.                           |
-| `TY`                           | `$(UV_ENV) $(UV) run --with ty==$(TY_VERSION) ty`                                    | Provides the pinned Ty command.                              |
-| `PYTEST_WORKERS`               | `6`                                                                                  | Bounds the parallel pytest worker count.                     |
-| `PYLINT_PYPY_VERSION`          | `8.0.0`                                                                              | Selects the official PyPy release for classic Pylint.        |
-| `PYLINT_PYTHON_VERSION`        | `3.12`                                                                               | Sets the classic source/runtime Python baseline.             |
-| `PYLINT_PYPY_SHA256`           | `a1b4851459c2b3dffccab71cb08989534fab0839deddd34f0e6bf18add256fd7`                   | Verifies the downloaded PyPy archive.                        |
-| `PYLINT_TOOLCHAIN_DIR`         | `.lint-tools`                                                                        | Keeps the PyPy binary outside the project `.venv`.           |
-| `PYLINT_PYTHON`                | `$(PYLINT_PYPY_ROOT)/bin/pypy3.12`                                                   | Selects the executable checked before linting.               |
-| `PYLINT_VERSION`               | `4.1.1`                                                                              | Pins vanilla Pylint for the classic pass.                    |
-| `ASTROID_VERSION`              | `4.3.3`                                                                              | Pins the compatible Astroid release.                         |
-| `PYLINT_TARGETS`               | `src tests examples scripts`                                                         | Defines the source trees checked by both Pylint passes.      |
-| `PYLINT_HOME`                  | `.pylint_cache/pypy-3.12-8.0.0-pylint-4.1.1-astroid-4.3.3`                           | Separates classic Pylint state.                              |
-| `PYLINT`                       | Isolated `uv tool run`, one worker, focused built-in messages and fatal diagnostics. | Runs classic Pylint directly under PyPy.                     |
-| `DF12_PYTHON_LINTS_REF`        | `v0.3.0`                                                                             | Pins the df12 plug-in and `ambrleaks` source.                |
-| `DF12_PYTHON`                  | `3.14`                                                                               | Selects CPython for DF12 and snapshot passes.                |
-| `DF12_PYLINT_VERSION`          | `$(PYLINT_VERSION)`                                                                  | Keeps the DF12 Pylint version aligned with the classic pin.  |
-| `DF12_ASTROID_VERSION`         | `$(ASTROID_VERSION)`                                                                 | Keeps the DF12 Astroid version aligned with the classic pin. |
-| `DF12_PYLINT_HOME`             | `.pylint_cache/cpython-3.14-df12-v0.3.0-pylint-4.1.1-astroid-4.3.3`                  | Separates CPython DF12 Pylint state.                         |
-| `DF12_PYLINT_MESSAGES`         | Twelve messages supplied by `v0.3.0`                                                 | Keeps DF12 checks explicit and reviewable.                   |
-| `DF12_PYLINT`                  | Isolated `uv tool run`, one worker, DF12 plug-in plus fatal diagnostics.             | Runs only the DF12 pass under CPython 3.14.                  |
-| `AMBRLEAKS`                    | Isolated `uv tool run` under `$(DF12_PYTHON)`                                        | Scans Syrupy snapshots under CPython 3.14.                   |
-| `INTERROGATE_TARGETS`          | `src tests examples scripts show_path_sim.py testdata`                               | Defines repo-root-relative Interrogate targets.              |
-| `DF12_GATES_SHA`               | `56ad71721c3f1f2164ec84b69150582488f1a927`                                           | Pins the df12-python-lints commit providing the Skylos gate. |
-| `SKYLOS`                       | `$(UV_ENV) $(UV) tool run --python 3.14 --from 'df12-python-lints[skylos] @ ...'`    | Runs `df12-skylos` under its Python 3.14 AST runtime.        |
-| `MUTMUT_VERSION`               | `3.6.0`                                                                              | Pins the focused mutation sandbox command.                   |
-| `MBAKE_VERSION`                | `1.4.6`                                                                              | Pins the Makefile parser used by the workflow contract gate. |
-| `TYPOS_CONFIG_BUILDER_VERSION` | `v0.1.3`                                                                             | Pins the spelling policy generator.                          |
+| Variable                       | Default                                                                             | Purpose                                                      |
+| ------------------------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `UV`                           | First `uv` on `PATH`, falling back to `$(HOME)/.local/bin/uv`                       | Selects the `uv` launcher used by Python tool commands.      |
+| `UV_ENV`                       | `UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools`                                      | Keeps project-local `uv` cache and tool directories.         |
+| `GIT_SOURCE_ENV`               | `GIT_CONFIG_COUNT=0 GIT_EXEC_PATH= PATH='/usr/bin:/bin:$(PATH)'`                    | Isolates Git-sourced tools from session Git settings.        |
+| `RUFF_VERSION`                 | `0.16.4`                                                                            | Pins the Ruff formatter and lint command.                    |
+| `RUFF`                         | `$(UV_ENV) $(UV) run --with ruff==$(RUFF_VERSION) ruff`                             | Provides the pinned Ruff command.                            |
+| `TY_VERSION`                   | `0.0.74`                                                                            | Pins the Ty type-checking command.                           |
+| `TY`                           | `$(UV_ENV) $(UV) run --with ty==$(TY_VERSION) ty`                                   | Provides the pinned Ty command.                              |
+| `PYTEST_WORKERS`               | `6`                                                                                 | Bounds the parallel pytest worker count.                     |
+| `PYLINT_PYPY_VERSION`          | `8.0.0`                                                                             | Selects the official PyPy release for classic Pylint.        |
+| `PYLINT_PYTHON_VERSION`        | `3.12`                                                                              | Sets the classic source/runtime Python baseline.             |
+| `PYLINT_PYPY_SHA256`           | `a1b4851459c2b3dffccab71cb08989534fab0839deddd34f0e6bf18add256fd7`                  | Verifies the downloaded PyPy archive.                        |
+| `PYLINT_TOOLCHAIN_DIR`         | `.lint-tools`                                                                       | Keeps the PyPy binary outside the project `.venv`.           |
+| `PYLINT_PYTHON`                | `$(PYLINT_PYPY_ROOT)/bin/pypy3.12`                                                  | Selects the executable checked before linting.               |
+| `PYLINT_VERSION`               | `4.1.1`                                                                             | Pins vanilla Pylint for the classic pass.                    |
+| `ASTROID_VERSION`              | `4.3.3`                                                                             | Pins the compatible Astroid release.                         |
+| `PYLINT_TARGETS`               | `src tests examples scripts`                                                        | Defines the source trees checked by both Pylint passes.      |
+| `PYLINT_HOME`                  | `.pylint_cache/pypy-3.12-8.0.0-pylint-4.1.1-astroid-4.3.3`                          | Separates classic Pylint state.                              |
+| `PYLINT`                       | Isolated `uv tool run`, all cores, focused built-in messages and fatal diagnostics. | Runs classic Pylint directly under PyPy.                     |
+| `DF12_PYTHON_LINTS_REF`        | `390ab091…` (SHA)                                                                   | Pins the df12 plug-in and `ambrleaks` source.                |
+| `DF12_PYTHON`                  | `3.14`                                                                              | Selects CPython for DF12 and snapshot passes.                |
+| `DF12_PYLINT_VERSION`          | `$(PYLINT_VERSION)`                                                                 | Keeps the DF12 Pylint version aligned with the classic pin.  |
+| `DF12_ASTROID_VERSION`         | `$(ASTROID_VERSION)`                                                                | Keeps the DF12 Astroid version aligned with the classic pin. |
+| `DF12_PYLINT_HOME`             | `.pylint_cache/cpython-3.14-df12-<ref>-pylint-4.1.1-astroid-4.3.3`                  | Separates CPython DF12 Pylint state.                         |
+| `DF12_PYLINT_MESSAGES`         | Twelve messages from the pin                                                        | Keeps DF12 checks explicit and reviewable.                   |
+| `DF12_PYLINT`                  | Isolated `uv tool run`, all cores, DF12 plug-in plus fatal diagnostics.             | Runs only the DF12 pass under CPython 3.14.                  |
+| `AMBRLEAKS`                    | Isolated `uv tool run` under `$(DF12_PYTHON)`                                       | Scans Syrupy snapshots under CPython 3.14.                   |
+| `INTERROGATE_TARGETS`          | `src tests examples scripts show_path_sim.py testdata`                              | Defines repo-root-relative Interrogate targets.              |
+| `DF12_GATES_SHA`               | `56ad71721c3f1f2164ec84b69150582488f1a927`                                          | Pins the df12-python-lints commit providing the Skylos gate. |
+| `SKYLOS`                       | `$(UV_ENV) $(UV) tool run --python 3.14 --from 'df12-python-lints[skylos] @ ...'`   | Runs `df12-skylos` under its Python 3.14 AST runtime.        |
+| `MUTMUT_VERSION`               | `3.6.0`                                                                             | Pins the focused mutation sandbox command.                   |
+| `MBAKE_VERSION`                | `1.4.6`                                                                             | Pins the Makefile parser used by the workflow contract gate. |
+| `TYPOS_CONFIG_BUILDER_VERSION` | `v0.1.3`                                                                            | Pins the spelling policy generator.                          |
 
 Override variables at the command line for targeted investigation. For example:
 

@@ -62,7 +62,7 @@ PYLINT_TOOL = $(UV_ENV) $(UV) tool run --isolated --python $(PYLINT_PYTHON) \
 	--from 'pylint==$(PYLINT_VERSION)' --with 'astroid==$(ASTROID_VERSION)'
 PYLINT_ANALYSIS_MESSAGES = syntax-error,astroid-error,parse-error,config-parse-error,method-check-failed,raw-checker-failed,bad-plugin-value
 PYLINT_CLASSIC_MESSAGES = logging-format-interpolation,logging-format-truncated,logging-fstring-interpolation,logging-not-lazy,logging-too-few-args,logging-too-many-args,logging-unsupported-format,bare-name-capture-pattern,invalid-match-args-definition,match-class-bind-self,match-class-positional-attributes,multiple-class-sub-patterns,too-many-positional-sub-patterns,chained-comparison,condition-evals-to-constant,consider-merging-isinstance,consider-swap-variables,consider-using-in,consider-using-max-builtin,consider-using-min-builtin,consider-using-sys-exit,consider-using-ternary,inconsistent-return-statements,no-else-break,no-else-continue,no-else-raise,no-else-return,redefined-argument-from-local,simplifiable-condition,simplifiable-if-expression,simplifiable-if-statement,simplify-boolean-expression,stop-iteration-return,super-with-arguments,trailing-comma-tuple,unnecessary-negation,useless-return,consider-iterating-dictionary,consider-using-dict-comprehension,consider-using-dict-items,consider-using-enumerate,consider-using-f-string,consider-using-generator,consider-using-get,consider-using-join,consider-using-set-comprehension,unnecessary-comprehension,unnecessary-dict-index-lookup,unnecessary-list-index-lookup,use-a-generator,use-dict-literal,use-implicit-booleaness-not-comparison,use-implicit-booleaness-not-comparison-to-string,use-implicit-booleaness-not-len,use-list-literal,use-maxsplit-arg,use-sequence-for-iteration,use-yield-from,bad-open-mode,bad-thread-instantiation,boolean-datetime,consider-using-with,deprecated-argument,deprecated-attribute,deprecated-class,deprecated-decorator,deprecated-method,forgotten-debug-statement,invalid-envvar-default,invalid-envvar-value,method-cache-max-size-none,redundant-unittest-assert,shallow-copy-environ,singledispatch-method,singledispatchmethod-function,subprocess-popen-preexec-fn,subprocess-run-check,unnecessary-dunder-call,unnecessary-ellipsis,unspecified-encoding,missing-final-newline,mixed-line-endings,superfluous-parens,trailing-newlines,trailing-whitespace,unexpected-line-ending-format,modified-iterating-dict,modified-iterating-list,modified-iterating-set,too-many-arguments,too-many-boolean-expressions,too-many-branches,too-many-lines,too-many-locals,too-many-nested-blocks,too-many-positional-arguments,too-many-public-methods,too-many-statements
-PYLINT = PYLINTHOME=$(PYLINT_HOME) $(PYLINT_TOOL) pylint --jobs=1 --disable=all \
+PYLINT = PYLINTHOME=$(PYLINT_HOME) $(PYLINT_TOOL) pylint --jobs=0 --disable=all \
 	--enable=$(PYLINT_CLASSIC_MESSAGES),$(PYLINT_ANALYSIS_MESSAGES)
 OPTIONAL_CELERY_TEST := src/falcon_correlate/unittests/test_optional_celery_dependency.py
 OBSERVABILITY_SNAPSHOT_TEST := src/falcon_correlate/unittests/test_observability_contracts.py
@@ -76,7 +76,7 @@ DF12_GATES_SHA ?= 56ad71721c3f1f2164ec84b69150582488f1a927
 DF12_GATES = git+https://github.com/leynos/df12-python-lints.git@$(DF12_GATES_SHA)
 SKYLOS = $(UV_ENV) $(UV) tool run --python 3.14 --from \
 	'df12-python-lints[skylos] @ $(DF12_GATES)' df12-skylos
-DF12_PYTHON_LINTS_REF ?= v0.3.0
+DF12_PYTHON_LINTS_REF ?= 390ab091270cc3f70ac013deee8ed16f5180d802
 DF12_PYTHON_LINTS = git+https://github.com/leynos/df12-python-lints.git@$(DF12_PYTHON_LINTS_REF)
 DF12_PYTHON ?= 3.14
 DF12_PYLINT_VERSION ?= $(PYLINT_VERSION)
@@ -86,7 +86,7 @@ DF12_PYLINT_MESSAGES = R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R91
 DF12_PYLINT_TOOL = $(GIT_SOURCE_ENV) $(UV_ENV) $(UV) tool run --isolated --python $(DF12_PYTHON) \
 	--from '$(DF12_PYTHON_LINTS)' --with 'pylint==$(DF12_PYLINT_VERSION)' \
 	--with 'astroid==$(DF12_ASTROID_VERSION)'
-DF12_PYLINT = PYLINTHOME=$(DF12_PYLINT_HOME) $(DF12_PYLINT_TOOL) pylint --jobs=1 \
+DF12_PYLINT = PYLINTHOME=$(DF12_PYLINT_HOME) $(DF12_PYLINT_TOOL) pylint --jobs=0 \
 	--disable=all --load-plugins=df12_python_lints \
 	--enable=$(DF12_PYLINT_MESSAGES),$(PYLINT_ANALYSIS_MESSAGES)
 AMBRLEAKS = $(DF12_PYLINT_TOOL) ambrleaks

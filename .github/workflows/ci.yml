@@ -34,7 +34,7 @@ jobs:
       PYLINT_VERSION: '4.1.1'
       ASTROID_VERSION: '4.3.3'
       DF12_PYTHON: '3.14'
-      DF12_PYTHON_LINTS_REF: 'v0.3.0'
+      DF12_PYTHON_LINTS_REF: '390ab091270cc3f70ac013deee8ed16f5180d802'
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
