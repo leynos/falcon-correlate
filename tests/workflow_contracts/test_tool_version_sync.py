@@ -133,9 +133,9 @@ def _development_pylint_versions() -> dict[str, str]:
 def test_pylint_toolchain_pins_match_ci_and_dependencies() -> None:
     """Keep Pylint and interpreter pins consistent across lint entry points."""
     makefile = _makefile_lint_toolchain()
-    assert re.fullmatch(r"v\d+\.\d+\.\d+", makefile["DF12_PYTHON_LINTS_REF"]), (
-        "DF12 source pin must use a versioned release tag"
-    )
+    assert re.fullmatch(
+        r"v\d+\.\d+\.\d+|[0-9a-f]{40}", makefile["DF12_PYTHON_LINTS_REF"]
+    ), "DF12 source pin must be a versioned release tag or a full commit SHA"
     assert _ci_lint_toolchain() == makefile, (
         "CI Pylint toolchain pins must match the Makefile"
     )
