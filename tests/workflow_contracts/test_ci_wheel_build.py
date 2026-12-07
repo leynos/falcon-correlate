@@ -185,3 +185,27 @@ def test_build_action_uses_one_static_distribution_directory(
     assert "out-dir" not in action["inputs"], (
         "the build action must not expose an output directory it cannot upload"
     )
+
+
+def test_build_action_checks_metadata_between_build_and_upload(
+    action: dict[str, typ.Any],
+) -> None:
+    """Reject invalid classifiers after the build and before the artefact upload.
+
+    CI's build job and the release workflow's ``pure-wheel`` job share this
+    action, so the check gates every pull request and runs before ``attest``,
+    ``draft-release`` and ``publish-pypi``.
+    """
+    steps = action["runs"]["steps"]
+    names = [step.get("name") for step in steps]
+    build = names.index("Build sdist and wheel")
+    check = names.index("Check shipped package metadata")
+    upload = names.index("Upload sdist and wheel artefact")
+
+    order_message = "the metadata check must run after the build and before upload"
+    assert build < check < upload, order_message
+    command = "uv run --only-group dev python scripts/check_package_metadata.py dist"
+    command_message = "the check must read the built artefacts in the dev environment"
+    assert command in steps[check]["run"], command_message
+    env_message = "the check must read the directory that the build step fills"
+    assert steps[check]["env"] == {"OUT_DIR": "dist"}, env_message

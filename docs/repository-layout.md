@@ -54,14 +54,14 @@ paths._
 | `docs/debugging/`                 | Records evidence-led investigations and follow-up findings for repository issues.                       |
 | `docs/execplans/`                 | Stores task-level execution plans for implementation work.                                              |
 | `examples/quickstart/`            | Holds the runnable modules whose regions the quickstart embeds.                                         |
-| `scripts/`                        | Contains standard-library helpers used by the release workflow.                                         |
+| `scripts/`                        | Contains release helpers and the Trove classifier checker.                                              |
 | `src/falcon_correlate/`           | Contains the installable Python package and public middleware implementation.                           |
 | `src/falcon_correlate/unittests/` | Contains package-local unit tests that exercise implementation units close to the source.               |
 | `tests/bdd/`                      | Contains behavioural tests written from user-observable workflows.                                      |
 | `tests/docs/`                     | Runs every published README, user's guide, and migration guide example, and guards quickstart snippets. |
 | `tests/examples/`                 | Exercises the runnable quickstart modules directly.                                                     |
 | `tests/property/`                 | Contains Hypothesis-based property tests for invariants that benefit from generated inputs.             |
-| `tests/workflow_contracts/`       | Checks workflow structure and runs extracted release steps against command stand-ins.                   |
+| `tests/workflow_contracts/`       | Checks workflow structure, runs release steps against stand-ins, and tests the metadata checker.        |
 | `tests/workflows/`                | Contains workflow-level tests and fixtures that validate repository automation behaviour.               |
 
 _Table 1: Maintained repository paths and their responsibilities._

@@ -1014,50 +1014,68 @@ does not accept a Boolean there at all.
 
 The release workflow publishes one source distribution and one pure-Python
 wheel to PyPI, then reconciles the tag's GitHub Release with the files PyPI
-holds. The accepted first PyPI release is version `0.2.0`, unchanged from
-`pyproject.toml`; its changelog date is the release date. The old `v0.1.0`
-GitHub Release remains without assets because its workflow download path did
-not match the uploaded artefact name. Its wheel will not be back-filled
-manually.
+holds. Version `0.2.0` was the first PyPI release, published on
+5 December 2026. The old `v0.1.0` GitHub Release remains without assets because
+its workflow download path did not match the uploaded artefact name. Its wheel
+will not be back-filled manually.
 
-### Configure publishing settings
+### Publishing settings
 
-Before pushing the first release tag, configure both destinations:
+Both destinations are configured, and each release relies on them:
 
-- In GitHub repository settings, ensure the `pypi` environment has a custom
+- In GitHub repository settings, the `pypi` environment has a custom
   deployment branch policy allowing only tags matching `v*.*.*`.
-- In PyPI's account-level Publishing page, add a pending GitHub Trusted
-  Publisher with project `falcon-correlate`, owner `leynos`, repository
-  `falcon-correlate`, workflow `release.yml`, and environment `pypi`. The PyPI
-  project endpoint currently returns 404. A pending publisher creates the
-  project on its first successful publish but does not reserve the name before
-  then, so configure it immediately before the release.
+- On PyPI, the `falcon-correlate` project has a GitHub Trusted Publisher for
+  owner `leynos`, repository `falcon-correlate`, workflow `release.yml`, and
+  environment `pypi`. It began as a pending publisher, which created the
+  project on the first successful publish. Renaming the workflow file or the
+  environment requires the matching change to this publisher first.
 - Do not store a PyPI API token. The `publish-pypi` job receives an OIDC
   identity through the `pypi` environment and holds only `contents: read` and
   `id-token: write`.
-
-If `falcon-correlate` cannot be registered, choose an available distribution
-name while retaining the `falcon_correlate` import package. Change
-`[project].name` in `pyproject.toml`, the project URL and Simple-index URLs in
-`.github/workflows/release.yml`, the pending publisher's project name, and all
-eight install commands in `README.md`, `docs/quickstart.md`, and
-`docs/users-guide.md`.
 
 ### Prepare and publish
 
 Set the version in `pyproject.toml`, update `CHANGELOG.md` with the release
 date, and review the complete release entry. Push a `v`-prefixed tag whose
-version matches the project version exactly; for the first release, use
-`v0.2.0`.
+version matches the project version exactly, for example `v0.2.1`.
 
-PyPI validates the metadata only at upload, after the build, attestation, and
-draft release have run, and `uv_build` does not check classifiers. A classifier
-outside the official Trove list therefore fails the `publish-pypi` job with
-`400 Bad Request`, as the first `v0.2.0` run did with `Framework :: Falcon`.
-`tests/workflow_contracts/test_package_metadata.py` checks every
-`[project].classifiers` entry against the `trove-classifiers` development
-dependency, so `make test` catches an invalid or deprecated classifier before a
-tag is pushed.
+PyPI validates the metadata only at upload, after the build and attestation
+have run and while the draft release is being prepared, and `uv_build` does not
+check classifiers. A classifier outside the official Trove list therefore fails
+the `publish-pypi` job with `400 Bad Request`, as the first `v0.2.0` run did
+with `Framework :: Falcon`. `scripts/check_package_metadata.py` catches this
+earlier. It mirrors the design of leynos/agent-template-python#140 and checks
+classifiers against the `trove-classifiers` vocabulary that `uv.lock` pins, so
+it needs no network access or credentials. Its command-line interface uses
+`cyclopts`. Both are bounded `dev`-group dependencies in `pyproject.toml`
+(`trove-classifiers>=2025.1,<2027` and `cyclopts>=4.25,<5`), locked in
+`uv.lock`, and never runtime dependencies of the package. It reports unknown
+classifiers, deprecated classifiers (naming the replacement), and duplicates.
+It has two commands:
+
+- `source` checks `[project].classifiers` in `pyproject.toml`. An empty or
+  omitted list passes, and classifiers listed in `[project].dynamic` are
+  skipped with a notice because only the built artefacts can be checked.
+- `dist PATH...` reads the `*.dist-info/METADATA` of each wheel and the
+  `PKG-INFO` of each sdist in memory, searching directories recursively. It
+  fails if nothing is found or an archive lacks its metadata file.
+
+Two make targets wrap them: `make check-metadata` runs `source` and is a
+prerequisite of `make lint`, and `make check-dist-metadata` runs `dist` over
+`DIST_DIR` (default `dist`, as `make build-release` fills). The composite action
+`.github/actions/pure-python-wheel` runs
+`uv run --only-group dev python scripts/check_package_metadata.py dist dist`
+between building and uploading the distributions. CI's `build` job uses that
+action on every pull request, and the release workflow's `pure-wheel` job uses
+it before `attest`, `draft-release`, and `publish-pypi`, so an invalid
+classifier fails the pull request and the release before any publish step.
+`tests/workflow_contracts/test_package_metadata.py` tests the script with named
+examples, `tests/workflow_contracts/test_package_metadata_properties.py` states
+its invariants as Hypothesis properties, and
+`tests/test_makefile_metadata_contract.py` and
+`tests/workflow_contracts/test_ci_wheel_build.py` pin the targets and the step
+order.
 
 The workflow checks the tag and builds in parallel. The version check reports
 whether the version is a pre-release. The build uses `uv build --out-dir dist`
@@ -1179,6 +1197,8 @@ $(MAKE) --no-print-directory df12-pylint
 $(AMBRLEAKS) tests
 $(SKYLOS) check --repository .
 ```
+
+Its prerequisites `yamllint`, `actionlint`, and `check-metadata` run first.
 
 Continuous Integration runs the same `make lint` target, then the shared-actions
 `df12-skylos` action. `$(SKYLOS)` runs the installed `df12-skylos` command
@@ -1337,6 +1357,7 @@ matching version pins and runs the same `make lint` entry point.
 | `INTERROGATE_TARGETS`          | `src tests examples scripts show_path_sim.py testdata`                               | Defines repo-root-relative Interrogate targets.              |
 | `DF12_GATES_SHA`               | `56ad71721c3f1f2164ec84b69150582488f1a927`                                           | Pins the df12-python-lints commit providing the Skylos gate. |
 | `SKYLOS`                       | `$(UV_ENV) $(UV) tool run --python 3.14 --from 'df12-python-lints[skylos] @ ...'`    | Runs `df12-skylos` under its Python 3.14 AST runtime.        |
+| `DIST_DIR`                     | `dist`                                                                               | Selects the artefacts `make check-dist-metadata` checks.     |
 | `MUTMUT_VERSION`               | `3.6.0`                                                                              | Pins the focused mutation sandbox command.                   |
 | `MBAKE_VERSION`                | `1.4.6`                                                                              | Pins the Makefile parser used by the workflow contract gate. |
 | `TYPOS_CONFIG_BUILDER_VERSION` | `v0.1.3`                                                                             | Pins the spelling policy generator.                          |

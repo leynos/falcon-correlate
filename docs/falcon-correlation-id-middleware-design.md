@@ -1645,6 +1645,19 @@ imports the wheel without optional Celery or HTTPX extras. The composite build
 action follows the repository's `setup-uv` dependency updates and pins the
 selected action to its full commit SHA.
 
+PyPI validates Trove classifiers only at upload, so both CI and the release
+check them first. `make lint` runs `scripts/check_package_metadata.py source`
+against `pyproject.toml`. After the build, and before the artefact upload, the
+composite build action runs `scripts/check_package_metadata.py dist` on the
+sdist's `PKG-INFO` and the wheel's `METADATA`. In the release workflow, that
+action runs in the `pure-wheel` job, which `attest` needs; `draft-release` and
+`publish-pypi` both need `attest`. An unknown, deprecated or duplicate
+classifier therefore fails the pull request, and the release before anything is
+attested, drafted or uploaded. The developers' guide describes the commands in
+[Prepare and publish](developers-guide.md#prepare-and-publish), and the
+[ADR-005 addendum](adrs/adr-0005-attested-reconciled-release-pipeline.md#addendum-2026-12-05-classifier-check-before-upload)
+records the decision.
+
 The release workflow attests the distributions with Sigstore provenance and
 publishes them to PyPI through Trusted Publishing. PyPI is the source of truth
 for distribution bytes. The workflow creates or reuses a draft GitHub Release,
