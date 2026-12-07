@@ -335,6 +335,32 @@ def test_df12_pylint_reports_a_configured_plugin_diagnostic(
     )
 
 
+@pytest.mark.parametrize(
+    "jobs", [1, 2, 0], ids=["one-worker", "two-workers", "all-cores"]
+)
+def test_df12_pylint_reports_each_diagnostic_once_under_any_worker_count(
+    tmp_path: Path, toolchains: _Toolchains, jobs: int
+) -> None:
+    """Worker processes must not repeat a plug-in diagnostic."""
+    module_count = 6
+    for index in range(module_count):
+        (tmp_path / f"module_{index}.py").write_text("assert True\n", encoding="utf-8")
+    result = _run([
+        *toolchains.df12,
+        "pylint",
+        "--rcfile=pyproject.toml",
+        f"--jobs={jobs}",
+        "--disable=all",
+        "--load-plugins=df12_python_lints",
+        "--enable=assert-missing-message",
+        str(tmp_path),
+    ])
+    reported = [line for line in result.stdout.splitlines() if "C9102" in line]
+    assert len(reported) == module_count, (
+        "Each module's bare assert must be reported exactly once:\n" + result.stdout
+    )
+
+
 def test_classic_toolchain_cannot_load_the_df12_plugin(toolchains: _Toolchains) -> None:
     """The baseline PyPy environment must remain independent of DF12."""
     result = _run([
