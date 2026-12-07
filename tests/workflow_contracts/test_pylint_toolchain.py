@@ -335,7 +335,8 @@ def test_df12_pylint_reports_a_configured_plugin_diagnostic_once_per_module(
     ])
     reported = [line for line in result.stdout.splitlines() if "C9102" in line]
     assert result.returncode != 0, "An enabled DF12 diagnostic must fail"
-    assert len(reported) == module_count, result.stdout
+    for index in range(module_count):
+        assert sum(f"module_{index}.py" in line for line in reported) == 1, reported
 
 
 def test_classic_toolchain_cannot_load_the_df12_plugin(toolchains: _Toolchains) -> None:
