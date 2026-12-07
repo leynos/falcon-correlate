@@ -1212,17 +1212,15 @@ pinned Makeutil executable is available before running the full suite. The test
 and coverage jobs independently install the same parser because each runs all
 pytest tests; `tests/test_makeutil_ci_contract.py` holds that arrangement.
 
-For local full-suite runs, install the exact parser and toolchain first:
-
-```bash
-rustup toolchain install nightly-2026-05-28 --profile minimal
-RUSTFLAGS="-Zpolonius=next" cargo +nightly-2026-05-28 install \
-  --git https://github.com/leynos/makeutil \
-  --rev 29fc5a1634ffbaa18a773eed9dff1b2838a45d9c \
-  --locked \
-  --force \
-  makeutil
-```
+For local full-suite runs, install the released parser. Release 0.1.2 publishes
+raw Linux binaries only, `makeutil-x86_64-unknown-linux-musl` and
+`makeutil-aarch64-unknown-linux-musl`, each with a `.sha256` file, and no macOS
+or Windows builds. On Linux, download the binary for your architecture from
+<https://github.com/leynos/makeutil/releases/tag/v0.1.2>, check it against its
+`.sha256` file, save it as `makeutil` on `PATH` and make it executable. On
+macOS or Windows, run the full suite in a Linux environment such as WSL or a
+container. CI installs the same version with the shared `install-makeutil`
+action and never compiles it.
 
 Use the standard log pattern when capturing lint output for review:
 
