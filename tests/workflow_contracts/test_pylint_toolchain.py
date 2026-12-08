@@ -313,26 +313,30 @@ def test_pypy_live_object_inspection_needs_no_shim(toolchains: _Toolchains) -> N
     )
 
 
-def test_df12_pylint_reports_a_configured_plugin_diagnostic(
-    tmp_path: Path, toolchains: _Toolchains
+@pytest.mark.parametrize(
+    "jobs", [1, 2, 0], ids=["one-worker", "two-workers", "all-cores"]
+)
+def test_df12_pylint_reports_a_configured_plugin_diagnostic_once_per_module(
+    tmp_path: Path, toolchains: _Toolchains, jobs: int
 ) -> None:
-    """DF12 Pylint must fail an enabled plug-in diagnostic on CPython 3.14."""
-    source = tmp_path / "df12_violation.py"
-    source.write_text("assert True\n", encoding="utf-8")
+    """DF12 Pylint fails an enabled plug-in diagnostic once per module, at any width."""
+    module_count = 6
+    for index in range(module_count):
+        (tmp_path / f"module_{index}.py").write_text("assert True\n", encoding="utf-8")
     result = _run([
         *toolchains.df12,
         "pylint",
         "--rcfile=pyproject.toml",
-        "--jobs=1",
+        f"--jobs={jobs}",
         "--disable=all",
         "--load-plugins=df12_python_lints",
-        f"--enable=assert-missing-message,{PYLINT_ANALYSIS_MESSAGES}",
-        str(source),
+        "--enable=assert-missing-message",
+        str(tmp_path),
     ])
+    reported = [line for line in result.stdout.splitlines() if "C9102" in line]
     assert result.returncode != 0, "An enabled DF12 diagnostic must fail"
-    assert "assert-missing-message" in result.stdout, (
-        "DF12 Pylint must report the enabled plug-in diagnostic"
-    )
+    for index in range(module_count):
+        assert sum(f"module_{index}.py" in line for line in reported) == 1, reported
 
 
 def test_classic_toolchain_cannot_load_the_df12_plugin(toolchains: _Toolchains) -> None:
