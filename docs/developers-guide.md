@@ -1336,7 +1336,7 @@ matching version pins and runs the same `make lint` entry point.
 | `DF12_PYLINT`                  | Isolated `uv tool run`, all cores, DF12 plug-in plus fatal diagnostics.             | Runs only the DF12 pass under CPython 3.14.                  |
 | `AMBRLEAKS`                    | Isolated `uv tool run` under `$(DF12_PYTHON)`                                       | Scans Syrupy snapshots under CPython 3.14.                   |
 | `INTERROGATE_TARGETS`          | `src tests examples scripts show_path_sim.py testdata`                              | Defines repo-root-relative Interrogate targets.              |
-| `DF12_GATES_SHA`               | `56ad71721c3f1f2164ec84b69150582488f1a927`                                          | Pins the df12-python-lints commit providing the Skylos gate. |
+| `DF12_GATES_SHA`               | `53468d808fb322146f084bc282a83d934c62ebc5`                                          | Pins the df12-python-lints commit providing the Skylos gate. |
 | `SKYLOS`                       | `$(UV_ENV) $(UV) tool run --python 3.14 --from 'df12-python-lints[skylos] @ ...'`   | Runs `df12-skylos` under its Python 3.14 AST runtime.        |
 | `MUTMUT_VERSION`               | `3.6.0`                                                                             | Pins the focused mutation sandbox command.                   |
 | `MBAKE_VERSION`                | `1.4.6`                                                                             | Pins the Makefile parser used by the workflow contract gate. |
