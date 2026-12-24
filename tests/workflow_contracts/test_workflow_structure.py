@@ -42,7 +42,10 @@ WORKFLOWS = {
         },
         {"push"},
     ),
-    "mutation-testing.yml": ({"mutation": set()}, {"schedule", "workflow_dispatch"}),
+    "mutation-testing.yml": (
+        {"mutation": set(), "report-failure": {"mutation"}},
+        {"schedule", "workflow_dispatch"},
+    ),
     "dependabot-automerge.yml": (
         {"automerge": set()},
         {"pull_request_target", "workflow_dispatch"},
