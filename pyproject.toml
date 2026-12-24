@@ -295,7 +295,6 @@ strict = true
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
 full_name = [
-    "falcon_correlate.middleware_config.CorrelationIDConfig.__post_init__",
     "falcon_correlate.middleware_config.CorrelationIDConfig._validate_header_name",
     "falcon_correlate.middleware_config.CorrelationIDConfig._validate_trusted_sources",
     "falcon_correlate.middleware_config.CorrelationIDConfig._validate_source_not_empty",
@@ -305,16 +304,6 @@ full_name = [
     "falcon_correlate.middleware_config.CorrelationIDConfig._validate_metrics_recorder",
 ]
 reason = "The generated dataclass initializer invokes this validation chain after configuration construction."
-
-[[tool.skylos.dead_code.entrypoints]]
-type = "method"
-full_name = [
-    "falcon_correlate.middleware.CorrelationIDMiddleware.process_request",
-    "falcon_correlate.middleware.CorrelationIDMiddleware.process_response",
-    "falcon_correlate.middleware_asgi.CorrelationIDMiddlewareASGI.process_request",
-    "falcon_correlate.middleware_asgi.CorrelationIDMiddlewareASGI.process_response",
-]
-reason = "Falcon invokes these middleware lifecycle callbacks through its WSGI and ASGI protocols."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "parameter"
