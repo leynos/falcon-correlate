@@ -1181,12 +1181,11 @@ $(AMBRLEAKS) tests
 $(SKYLOS) check --repository .
 ```
 
-Continuous Integration runs the same `make lint` target, then the shared-actions
-`df12-skylos` action. `$(SKYLOS)` runs the installed `df12-skylos` command
-from df12-python-lints, whose `skylos` extra carries the one Skylos pin; the
-production roots live in `[tool.df12_skylos]` and the exclusions in
-`[tool.skylos]`. The `interrogate` target runs the Interrogate in the project
-environment through `uv run`.
+Continuous Integration runs the same `make lint` target. `$(SKYLOS)` runs the
+installed `df12-skylos` command from df12-python-lints, whose `skylos` extra
+carries the one Skylos pin; the production roots live in `[tool.df12_skylos]`
+and the exclusions in `[tool.skylos]`. The `interrogate` target runs the
+Interrogate in the project environment through `uv run`.
 
 The target should be run before committing changes that affect Python code,
 tests, or lint configuration. When diagnosing failures, fix Ruff findings
