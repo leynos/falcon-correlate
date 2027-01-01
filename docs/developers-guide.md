@@ -1181,12 +1181,11 @@ $(AMBRLEAKS) tests
 $(SKYLOS) check --repository .
 ```
 
-Continuous Integration runs the same `make lint` target, then the shared-actions
-`df12-skylos` action. `$(SKYLOS)` runs the installed `df12-skylos` command
-from df12-python-lints, whose `skylos` extra carries the one Skylos pin; the
-production roots live in `[tool.df12_skylos]` and the exclusions in
-`[tool.skylos]`. The `interrogate` target runs the Interrogate in the project
-environment through `uv run`.
+Continuous Integration runs the same `make lint` target. `$(SKYLOS)` runs the
+installed `df12-skylos` command from df12-python-lints, whose `skylos` extra
+carries the one Skylos pin; the production roots live in `[tool.df12_skylos]`
+and the exclusions in `[tool.skylos]`. The `interrogate` target runs the
+Interrogate in the project environment through `uv run`.
 
 The target should be run before committing changes that affect Python code,
 tests, or lint configuration. When diagnosing failures, fix Ruff findings
@@ -1554,3 +1553,23 @@ change what the lint reports). CI installs the same pinned versions with the
 `install-yaml-lint` action of `leynos/shared-actions` before it runs
 `make lint`. The `YAMLLINT` and `ACTIONLINT` variables name the commands when
 they are not on `PATH`.
+
+## Running uv through the helper
+
+Every `uv` call in the Makefile goes through `scripts/uv_gate.py`, a copy of
+the helper in
+[shared-actions](https://github.com/leynos/shared-actions/tree/main/uv_gate),
+with two exceptions, which do not use the helper: the spelling baseline
+requires typos-config-builder at a release tag to be called directly; and
+`uv build` builds release artefacts in its own environment. The helper cleans
+the environment, uses the global uv cache, runs offline first, and goes online
+at most once, only when uv proves a cache entry, a managed Python or a Git
+source is missing. The copy is vendored byte for byte and is never edited in
+place: the concordat `uv-gate-baseline` rule audits its digest, so the
+repository's file-length and scripting-stack conventions do not apply to it,
+and Ruff excludes it. `make prepare` installs the locked environment, and every
+gate that runs the project depends on it. A caller's `UV=/path/to/uv` is
+honoured by putting that uv's directory on `PATH`, so the executable must be
+named `uv`. A Git-sourced tool that is not cached yet needs uv 0.11.28 or
+newer; with an older uv, running the tool once with `uvx` warms the cache.
+`uv.lock` changes only through a manual `uv lock`; the gates never change it.

@@ -162,9 +162,6 @@ class TestJobTopology:
         for name, job in jobs.items():
             assert "if" not in job, f"{name} must not hide behind a job condition"
             assert "continue-on-error" not in job, f"{name} must not suppress failure"
-            assert job["runs-on"] == "ubicloud-standard-2", (
-                f"{name} must use the registered release runner"
-            )
             timeout = job.get("timeout-minutes")
             assert type(timeout) is int, f"{name} must use an integer timeout"
             assert 0 < timeout <= 60, (

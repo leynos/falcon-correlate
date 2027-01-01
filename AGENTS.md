@@ -40,7 +40,9 @@
 - **Keep file size manageable.** No single code file should be longer than 400
   lines. Long switch statements or dispatch tables should be broken up by
   feature and constituents colocated with targets. Large blocks of test data
-  should be moved to external data files.
+  should be moved to external data files. A file vendored byte for byte from an
+  upstream, such as `scripts/uv_gate.py`, is exempt, because splitting it would
+  break its canonical digest.
 - **Name things precisely.** Use clear, descriptive variable and function names.
   For booleans, prefer names with `is`, `has`, or `should`.
 - **Structure logically.** Each file should encapsulate a coherent module. Group
@@ -99,13 +101,12 @@
     for `src/falcon_correlate`, PyPy-backed Pylint, and blocking Skylos
     dead-code detection over production sources. Investigate every Skylos
     finding, remove genuine dead code, and record verified false positives as
-    precise entry points or reasoned named exceptions. CI runs the same target
-    and the shared-actions `df12-skylos` action; Skylos runs through the
-    installed `df12-skylos` command under Python 3.14 because it parses source
-    with its own runtime AST. The test and coverage CI jobs each install the
-    pinned Makeutil parser before their full pytest suite. Use
-    `make skylos-allow SYMBOL=symbol REASON="Verified runtime caller"` only when
-    an entry-point rule cannot model the runtime boundary. Both values must
+    precise entry points or reasoned named exceptions. CI runs the same target;
+    Skylos runs through the installed `df12-skylos` command under Python 3.14
+    because it parses source with its own runtime AST. The test and coverage CI
+    jobs each install the pinned Makeutil parser before their full pytest suite.
+    Use `make skylos-allow SYMBOL=symbol REASON="Verified runtime caller"` only
+    when an entry-point rule cannot model the runtime boundary. Both values must
     contain non-whitespace text; otherwise the command exits with status 2.
     Skylos records the verified caller-specific reason with the named exception;
     its updates are serialized through the ignored `.pyproject.toml.df12.lock`

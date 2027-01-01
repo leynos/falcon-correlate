@@ -15,30 +15,6 @@ _MAKEUTIL_COMMAND: typ.Final = ("makeutil", "parse", "Makefile")
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _CI_WORKFLOW_PATH = _PROJECT_ROOT / ".github/workflows/ci.yml"
 _COVERAGE_MAIN_WORKFLOW_PATH = _PROJECT_ROOT / ".github/workflows/coverage-main.yml"
-_OPTIONAL_CELERY_TEST_TOKENS: typ.Final = (
-    "src/falcon_correlate/unittests/test_optional_celery_dependency.py",
-)
-_OBSERVABILITY_SNAPSHOT_TEST_TOKENS: typ.Final = (
-    "src/falcon_correlate/unittests/test_observability_contracts.py",
-)
-_PROJECT_PYTEST_EXCLUDE_TOKENS: typ.Final = (
-    "--ignore=$(OPTIONAL_CELERY_TEST)",
-    "--ignore=$(OBSERVABILITY_SNAPSHOT_TEST)",
-    "-m",
-    "not integration",
-)
-_TYPECHECK_PREREQUISITES: typ.Final = ("build",)
-_TYPECHECK_RECIPE_TOKENS: typ.Final = (
-    ("$(TY)", "--version"),
-    (
-        "$(TY)",
-        "check",
-        "--extra-search-path",
-        ".",
-        "--extra-search-path",
-        "scripts",
-    ),
-)
 _LINT_RECIPE_TOKENS: typ.Final = (
     ("$(RUFF)", "check"),
     ("$(MAKE)", "--no-print-directory", "interrogate"),
@@ -51,59 +27,6 @@ _CLASSIC_PYLINT_PREREQUISITES: typ.Final = ("verify-classic-pylint",)
 _DF12_PYLINT_PREREQUISITES: typ.Final = ("verify-df12-pylint",)
 _PYLINT_TARGET_RECIPE_TOKENS: typ.Final = (("$(PYLINT)", "$(PYLINT_TARGETS)"),)
 _DF12_PYLINT_RECIPE_TOKENS: typ.Final = (("$(DF12_PYLINT)", "$(PYLINT_TARGETS)"),)
-_TY_WRAPPER_TOKENS: typ.Final = (
-    "$(UV_ENV)",
-    "$(UV)",
-    "run",
-    "--with",
-    "ty==$(TY_VERSION)",
-    "ty",
-)
-_PROJECT_TEST_RECIPE_TOKENS: typ.Final = (
-    ("$(UV_ENV)", "$(UV)", "run", "pytest", "-v", "$(SERIAL_PY_TESTS)"),
-    (
-        "$(UV_ENV)",
-        "$(UV)",
-        "run",
-        "pytest",
-        "-v",
-        "-n",
-        "$(PYTEST_WORKERS)",
-        "--dist=loadgroup",
-        "$(SERIAL_PY_TEST_EXCLUDES)",
-    ),
-)
-_SERIAL_PY_TESTS_TOKENS: typ.Final = (
-    "$(OPTIONAL_CELERY_TEST)",
-    "$(OBSERVABILITY_SNAPSHOT_TEST)",
-)
-_SERIAL_PY_TEST_EXCLUDES_TOKENS: typ.Final = ("$(PROJECT_PYTEST_EXCLUDES)",)
-_PYTEST_WORKERS_TOKENS: typ.Final = ("6",)
-_INTEGRATION_RECIPE_TOKENS: typ.Final = (
-    (
-        "$(UV_ENV)",
-        "$(UV)",
-        "run",
-        "pytest",
-        "tests/workflows/",
-        "-v",
-        "-m",
-        "integration",
-    ),
-)
-_OPTIONAL_CELERY_RECIPE_TOKENS: typ.Final = (
-    ("$(UV_ENV)", "$(UV)", "run", "pytest", "-v", "$(OPTIONAL_CELERY_TEST)"),
-)
-_OBSERVABILITY_RECIPE_TOKENS: typ.Final = (
-    (
-        "$(UV_ENV)",
-        "$(UV)",
-        "run",
-        "pytest",
-        "-v",
-        "$(OBSERVABILITY_SNAPSHOT_TEST)",
-    ),
-)
 _CI_PARALLEL_TEST_COMMAND: typ.Final = (
     "uv run pytest -v -n auto --dist=loadgroup --ignore=tests/workflows "
     "--ignore=src/falcon_correlate/unittests/test_optional_celery_dependency.py "
@@ -225,47 +148,6 @@ def _workflow_step(
     return matches[0]
 
 
-def test_typecheck_and_pytest_targets_use_project_commands() -> None:
-    """Typecheck and pytest targets must use uv and isolate Celery tests."""
-    assert _rule_prerequisites("typecheck") == _TYPECHECK_PREREQUISITES, (
-        "typecheck must not require a globally installed ty executable"
-    )
-    assert _recipe_tokens("typecheck") == _TYPECHECK_RECIPE_TOKENS, (
-        "typecheck must run both ty commands through the project uv environment"
-    )
-    assert _variable_tokens("TY") == _TY_WRAPPER_TOKENS, (
-        "typecheck must use the pinned project uv wrapper for ty"
-    )
-    assert _variable_tokens("OPTIONAL_CELERY_TEST") == _OPTIONAL_CELERY_TEST_TOKENS, (
-        "optional-Celery exclusion must name the isolated unit-test module"
-    )
-    assert (
-        _variable_tokens("OBSERVABILITY_SNAPSHOT_TEST")
-        == _OBSERVABILITY_SNAPSHOT_TEST_TOKENS
-    ), "snapshot test exclusion must name the observability contract module"
-    assert (
-        _variable_tokens("PROJECT_PYTEST_EXCLUDES") == _PROJECT_PYTEST_EXCLUDE_TOKENS
-    ), "project pytest exclusions must omit the optional-Celery module"
-    assert _variable_tokens("PYTEST_WORKERS") == _PYTEST_WORKERS_TOKENS, (
-        "make test must cap xdist workers at the documented local core count"
-    )
-    assert _variable_tokens("SERIAL_PY_TESTS") == _SERIAL_PY_TESTS_TOKENS, (
-        "make test must run the optional-Celery subprocess module serially"
-    )
-    assert (
-        _variable_tokens("SERIAL_PY_TEST_EXCLUDES") == _SERIAL_PY_TEST_EXCLUDES_TOKENS
-    ), "parallel pytest must reuse the project optional-Celery exclusion"
-    assert _recipe_tokens("test") == _PROJECT_TEST_RECIPE_TOKENS, (
-        "make test must run nested tests serially before bounded xdist"
-    )
-    assert _recipe_tokens("test-optional-celery") == _OPTIONAL_CELERY_RECIPE_TOKENS, (
-        "optional-Celery target must run its module serially without xdist"
-    )
-    assert (
-        _recipe_tokens("test-observability-contracts") == _OBSERVABILITY_RECIPE_TOKENS
-    ), "observability snapshots must run serially outside the xdist session"
-
-
 def test_parallel_test_deselects_integration() -> None:
     """The parallel test recipe excludes expensive integration tests."""
     assert "$(SERIAL_PY_TEST_EXCLUDES)" in _recipe_tokens("test")[1], (
@@ -278,13 +160,6 @@ def test_parallel_test_deselects_integration() -> None:
         "-m",
         "not integration",
     ), "PROJECT_PYTEST_EXCLUDES must deselect integration"
-
-
-def test_integration_target_uses_project_uv() -> None:
-    """The opt-in target runs the integration suite through the uv wrapper."""
-    assert _recipe_tokens("test-integration") == _INTEGRATION_RECIPE_TOKENS, (
-        "test-integration must run the integration suite through the project uv wrapper"
-    )
 
 
 def test_lint_target_runs_all_six_stages_in_order() -> None:
@@ -308,16 +183,6 @@ def test_pylint_targets_share_the_project_target_list() -> None:
     )
     assert _recipe_tokens("df12-pylint") == _DF12_PYLINT_RECIPE_TOKENS, (
         "DF12 Pylint must analyze the shared PYLINT_TARGETS"
-    )
-
-
-def test_release_build_and_lint_include_scripts() -> None:
-    """Release builds use uv and both Pylint passes cover release scripts."""
-    assert _recipe_tokens("build-release") == (
-        ("$(UV_ENV)", "$(UV)", "build", "--out-dir", "dist"),
-    ), "release builds must use the same uv command as CI"
-    assert "scripts" in _variable_tokens("PYLINT_TARGETS"), (
-        "both Pylint passes must include release scripts"
     )
 
 

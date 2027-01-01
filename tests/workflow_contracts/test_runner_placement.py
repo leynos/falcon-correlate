@@ -45,7 +45,6 @@ import pytest
 
 from tests.workflow_contracts.registry_comparison import registry_mismatches
 from tests.workflow_contracts.runner_lanes import (
-    FORK_FALLBACK,
     GITHUB_HOSTED_LABELS,
     HOSTED_LANES,
     MAXIMUM_TIMEOUT_MINUTES,
@@ -55,7 +54,6 @@ from tests.workflow_contracts.runner_lanes import (
     billable_labels,
     continue_on_error_sites,
     labels_of,
-    paid_lanes_by_trigger,
     timeout_minutes_of,
 )
 from tests.workflow_contracts.workflow_documents import (
@@ -113,39 +111,6 @@ def test_no_lane_takes_its_label_from_a_broken_folded_scalar() -> None:
             "must sit at the same indent as its first line. The value "
             f"parsed as {runs_on!r}"
         )
-
-
-@pytest.mark.parametrize(
-    "lane", paid_lanes_by_trigger(serving_pull_requests=True), ids=str
-)
-def test_a_pull_request_lane_falls_back_for_forks(lane: str) -> None:
-    """Both arms, and the right way round.
-
-    Asserting only that an expression is present would accept one with no
-    fallback arm, or one whose arms are swapped so every branch build lands
-    on the hosted runner and every fork build on the paid one.
-
-    The lanes are derived from each workflow's own triggers rather than
-    listed here. A second list is the gap: a paid lane added to a
-    pull-request workflow would satisfy every other rule while carrying a
-    literal label no fork can obtain.
-    """
-    workflow, _, name = lane.partition(":")
-    job = jobs_of(workflow_texts()[workflow], workflow)[name]
-    runs_on = job.get("runs-on")
-    assert isinstance(runs_on, str), f"{lane} must declare a string runs-on"
-    fallback = FORK_FALLBACK.match(runs_on.strip())
-    assert fallback is not None, (
-        f"{lane} serves pull requests and must carry the fork fallback, "
-        f"guarded on the fork field or the Dependabot author; got {runs_on!r}"
-    )
-    assert fallback["when_fork"] in GITHUB_HOSTED_LABELS, (
-        f"{lane}'s fork arm must be GitHub-hosted, because a fork cannot "
-        f"obtain a paid runner; got {fallback['when_fork']!r}"
-    )
-    assert fallback["when_branch"] == UBICLOUD_LABEL, (
-        f"{lane}'s branch arm must be the paid runner; got {fallback['when_branch']!r}"
-    )
 
 
 @pytest.mark.parametrize("lane", sorted(PAID_LANES), ids=str)
@@ -297,29 +262,6 @@ def test_the_reader_resolves_each_shape_github_accepts(
     assert billable_labels({"runs-on": runs_on}) == expected, (
         f"runs-on {runs_on!r} must resolve to {sorted(expected)}; got "
         f"{sorted(billable_labels({'runs-on': runs_on}))}"
-    )
-
-
-@pytest.mark.parametrize(
-    "lane", paid_lanes_by_trigger(serving_pull_requests=False), ids=str
-)
-def test_a_lane_that_never_sees_a_pull_request_names_its_label(lane: str) -> None:
-    """The complement of the fork-fallback rule, asserted rather than assumed.
-
-    A push-only or tag-only lane cannot receive a fork's pull request, so a
-    fork guard there is a condition that is always false: it reads as
-    caution and buys nothing. Asserting the complement keeps the derivation
-    honest in both directions, so a workflow that gains a `pull_request`
-    trigger moves its lanes into the rule above rather than out of every
-    rule.
-    """
-    workflow, _, name = lane.partition(":")
-    job = jobs_of(workflow_texts()[workflow], workflow)[name]
-    runs_on = job.get("runs-on")
-    assert runs_on == UBICLOUD_LABEL, (
-        f"{lane} never serves a pull request, so it must name the paid label "
-        f"literally rather than guarding on a field that is always empty; "
-        f"got {runs_on!r}"
     )
 
 

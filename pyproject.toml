@@ -58,6 +58,8 @@ dev = [
 ]
 
 [tool.ruff]
+# Vendored byte for byte; its digest is audited, so Ruff must not touch it.
+extend-exclude = ["scripts/uv_gate.py"]
 line-length = 88
 preview = true
 target-version = "py312"
@@ -210,6 +212,8 @@ max-bool-expr = 2
 max-locals = 10
 
 [tool.pylint.main]
+# The vendored uv_gate.py is byte-for-byte canonical; its digest is audited.
+ignore-patterns = ['^uv_gate\.py$']
 # Expand directory targets like src and tests even when subtrees are namespace-like.
 recursive = true
 # Match the project file-size ceiling enforced during review.
@@ -253,7 +257,7 @@ source_paths = ["src/falcon_correlate/"]
 # unmutated to keep that contract test working in the mutants/ sandbox.
 # tests/bdd/test_documentation_examples_steps.py runs examples published in
 # README.md and docs/, so the README is copied unmutated as well.
-also_copy = ["examples/", "docs/", "README.md"]
+also_copy = ["examples/", "docs/", "README.md", "scripts/"]
 # tests/test_interrogate_docstring_coverage.py and tests/workflow_contracts/
 # are excluded: they audit repository metadata (interrogate over the source
 # tree, .github/ workflow files) that is either rewritten or absent inside
