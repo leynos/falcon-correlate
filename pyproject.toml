@@ -212,6 +212,8 @@ max-bool-expr = 2
 max-locals = 10
 
 [tool.pylint.main]
+# The vendored uv_gate.py is byte-for-byte canonical; its digest is audited.
+ignore-patterns = ['^uv_gate\.py$']
 # Expand directory targets like src and tests even when subtrees are namespace-like.
 recursive = true
 # Match the project file-size ceiling enforced during review.
