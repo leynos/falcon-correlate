@@ -24,6 +24,8 @@ structlog = pytest.importorskip("structlog")
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+    from structlog.typing import Processor
+
 from falcon_correlate import (  # ruff: ignore[module-import-not-at-top-of-file] -- dependency probe first.
     correlation_id_var,
     user_id_var,
@@ -59,7 +61,7 @@ def _configure_structlog_with_capture(
         processor chain.
 
     """
-    processors: list[object] = [
+    processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,
     ]
     if include_custom_processor:
@@ -68,8 +70,8 @@ def _configure_structlog_with_capture(
     def _capture(
         logger: object,
         method_name: str,
-        event_dict: dict[str, object],
-    ) -> dict[str, object]:
+        event_dict: cabc.MutableMapping[str, typ.Any],
+    ) -> cabc.MutableMapping[str, typ.Any]:
         """Capture a structlog event for later assertions."""
         captured.append(dict(event_dict))
         raise structlog.DropEvent

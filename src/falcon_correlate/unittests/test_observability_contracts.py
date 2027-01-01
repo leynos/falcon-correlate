@@ -172,7 +172,7 @@ def _snapshot_log_record(record: logging.LogRecord) -> dict[str, str | bool | No
         message = record.getMessage()
 
     exception_type = None
-    if record.exc_info is not None:
+    if record.exc_info:
         exception_type = type(record.exc_info[1]).__qualname__
 
     return {

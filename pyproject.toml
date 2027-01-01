@@ -47,7 +47,7 @@ dev = [
     "ruff==0.16.4",
     "structlog>=26.1.0,<27",
     "pyright>=1.1.411,<2",
-    "ty==0.0.74",
+    "ty==1.5.0",
     "pytest-timeout>=2.3,<3",
     "pyyaml>=6.0,<7",
     "pylint==4.1.1",

@@ -38,7 +38,7 @@ TYPOS_CONFIG_BUILDER_VERSION ?= v0.1.3
 # Cap xdist at the available cores; ``auto`` sees host CPUs and starves nested tests.
 PYTEST_WORKERS ?= 6
 RUFF_VERSION ?= 0.16.4
-TY_VERSION ?= 0.0.74
+TY_VERSION ?= 1.5.0
 MBAKE_VERSION ?= 1.4.6
 RUFF = $(UV_GATE) tool --from 'ruff==$(RUFF_VERSION)' -- ruff
 TY = $(UV_GATE) tool --from 'ty==$(TY_VERSION)' -- ty

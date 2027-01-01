@@ -152,7 +152,7 @@ class TestCorrelationIDMiddlewareASGIRequestLifecycle:
         assert record.getMessage() == "Correlation ID generator raised an exception", (
             "wrong generator failure message"
         )
-        assert record.exc_info is not None, "expected generator exception details"
+        assert record.exc_info, "expected generator exception details"
         assert record.exc_info[1] is failure, "wrong exception in exc_info"
         assert record.__dict__.get("header_name") == "X-Correlation-ID", "wrong header"
         assert "correlation_id" not in record.__dict__, "correlation ID attached"
