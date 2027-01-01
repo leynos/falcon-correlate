@@ -257,7 +257,7 @@ source_paths = ["src/falcon_correlate/"]
 # unmutated to keep that contract test working in the mutants/ sandbox.
 # tests/bdd/test_documentation_examples_steps.py runs examples published in
 # README.md and docs/, so the README is copied unmutated as well.
-also_copy = ["examples/", "docs/", "README.md", "scripts/uv_gate.py"]
+also_copy = ["examples/", "docs/", "README.md", "scripts/"]
 # tests/test_interrogate_docstring_coverage.py and tests/workflow_contracts/
 # are excluded: they audit repository metadata (interrogate over the source
 # tree, .github/ workflow files) that is either rewritten or absent inside
