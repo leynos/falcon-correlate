@@ -1313,7 +1313,7 @@ matching version pins and runs the same `make lint` entry point.
 | `GIT_SOURCE_ENV`               | `GIT_CONFIG_COUNT=0 GIT_EXEC_PATH= PATH='/usr/bin:/bin:$(PATH)'`                    | Isolates Git-sourced tools from session Git settings.        |
 | `RUFF_VERSION`                 | `0.16.4`                                                                            | Pins the Ruff formatter and lint command.                    |
 | `RUFF`                         | `$(UV_ENV) $(UV) run --with ruff==$(RUFF_VERSION) ruff`                             | Provides the pinned Ruff command.                            |
-| `TY_VERSION`                   | `0.0.74`                                                                            | Pins the Ty type-checking command.                           |
+| `TY_VERSION`                   | `1.5.0`                                                                             | Pins the Ty type-checking command.                           |
 | `TY`                           | `$(UV_ENV) $(UV) run --with ty==$(TY_VERSION) ty`                                   | Provides the pinned Ty command.                              |
 | `PYTEST_WORKERS`               | `6`                                                                                 | Bounds the parallel pytest worker count.                     |
 | `PYLINT_PYPY_VERSION`          | `8.0.0`                                                                             | Selects the official PyPy release for classic Pylint.        |

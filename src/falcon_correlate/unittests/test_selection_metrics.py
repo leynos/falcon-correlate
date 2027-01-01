@@ -190,7 +190,7 @@ def _assert_recorder_warning(
     ]
     assert len(records) == 1, f"expected one recorder warning, got {records!r}"
     record_exception = records[0].exc_info
-    assert record_exception is not None, "expected recorder failure in warning exc_info"
+    assert record_exception, "expected recorder failure in warning exc_info"
     assert record_exception[1] is failure, "wrong exception logged for recorder failure"
     assert "correlation_id" not in records[0].__dict__, (
         "recorder warning must not include a correlation ID"

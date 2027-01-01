@@ -67,8 +67,8 @@ def given_structlog_configured() -> Context:
     def _capture(
         logger: object,
         method_name: str,
-        event_dict: dict[str, object],
-    ) -> dict[str, object]:
+        event_dict: cabc.MutableMapping[str, typ.Any],
+    ) -> cabc.MutableMapping[str, typ.Any]:
         """Copy the event and raise ``structlog.DropEvent``; do not return normally."""
         captured.append(dict(event_dict))
         raise structlog.DropEvent
